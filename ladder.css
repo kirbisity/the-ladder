@@ -105,14 +105,13 @@ h2, h3 { margin: 0; text-wrap: balance; }
 .tagline { margin: 0 auto; color: var(--ink-soft); max-width: 42ch; line-height: 1.45; }
 .title-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 8px; }
 
-.screen-pick { flex-direction: column; justify-content: flex-start; gap: 14px; padding: 16px; }
+.screen-pick { flex-direction: column; justify-content: flex-start; gap: 14px; padding: 16px; overflow-y: auto; overscroll-behavior: contain; }
 .pick-header { width: min(1100px, 100%); display: flex; align-items: center; gap: 12px; }
 .pick-header h2 { flex: 1; font-size: clamp(24px, 4vw, 34px); text-transform: uppercase; letter-spacing: 0.03em; }
 .step { color: var(--ink-faint); font-family: 'Barlow Condensed', sans-serif; font-size: 18px; }
 .pick-grid {
   width: min(1100px, 100%);
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;

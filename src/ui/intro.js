@@ -2,6 +2,7 @@
 // first morning at the new job. A few lines of text over a drawn scene.
 
 import { titleOf } from '../sim/game.js';
+import { calendarYear } from '../sim/era.js';
 import { drawIntroBeat } from './intro-scenes.js';
 
 export function createIntro(canvas, lineElement) {
@@ -25,9 +26,10 @@ export function createIntro(canvas, lineElement) {
 
   function play(game, onDone) {
     const character = game.character;
-    const year = game.startYear ?? new Date().getFullYear();
+    // A school graduate's career starts in the year they leave school, not the year they enrolled.
+    const year = game.schoolRecord ? calendarYear(game) : game.startYear ?? new Date().getFullYear();
     lines = [
-      `Class of ${year}. ${character.name} crosses the stage with a diploma, ${formatSavings(game.savings)} in the bank, and a plan.`,
+      openingLine(game, year),
       `${character.mbti}. IQ ${character.iq}. Political sense ${character.pol}. ${character.archetype}: ${character.blurb}`,
       `Monday, 8:00 AM. ${game.org.companyName}, ${game.org.divisionNames[game.org.divisionIndex]} division. The badge says ${titleOf(game, 0)}.`,
       `There are eight rungs on this ladder, and everyone in the building wants the next one. Pace yourself: it is forty years to the top.`,
@@ -44,7 +46,21 @@ export function createIntro(canvas, lineElement) {
   }
 
   function formatSavings(amount) {
-    return `$${Math.round(amount / 1000)}k`;
+    return `$${Math.round(Math.abs(amount) / 1000)}k`;
+  }
+
+  function moneyLine(amount) {
+    return amount >= 0 ? `${formatSavings(amount)} in the bank` : `${formatSavings(amount)} of student debt`;
+  }
+
+  function openingLine(game, year) {
+    const name = game.character.name;
+    const record = game.schoolRecord;
+    if (record?.expelled) return `${year}. ${name} leaves campus without a degree, with ${moneyLine(game.savings)} and something to prove.`;
+    const diploma = { master: 'a master\'s degree', phd: 'a doctorate' }[record?.level] ?? 'a diploma';
+    if (record?.dismissed) return `${year}. ${name} leaves grad school early, with ${diploma} from before it, ${moneyLine(game.savings)}, and a record to explain.`;
+    if (game.journal?.some((entry) => entry.kind === 'masteredOut')) return `${year}. ${name} leaves the PhD with ${diploma}, ${moneyLine(game.savings)}, and a plan B.`;
+    return `Class of ${year}. ${name} crosses the stage with ${diploma}, ${moneyLine(game.savings)}, and a plan.`;
   }
 
   function showLine() {
@@ -84,7 +100,8 @@ export function createIntro(canvas, lineElement) {
 
   function draw(now) {
     const rect = canvas.getBoundingClientRect();
-    drawIntroBeat(context, rect.width, rect.height, index, (now - beatStarted) / 1000, data);
+    // A frame's timestamp can fall just before the beat began.
+    drawIntroBeat(context, rect.width, rect.height, index, Math.max(0, now - beatStarted) / 1000, data);
     animation = requestAnimationFrame(draw);
   }
 

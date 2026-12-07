@@ -9,8 +9,8 @@ import { careerSummary, careerSoFar } from '../sim/story.js';
 import { SIM_RESULTS } from '../data/sim-results.js';
 import { ADJUSTABLE, MAX_STEPS, adjustmentPoints, applyAdjustments } from '../sim/adjust.js';
 import { startYearOf, payFactor, calendarYear } from '../sim/era.js';
-import { drawPerson } from './figures.js';
-import { PROJECTS, READINESS, INDUSTRY_STATS, ORG, TIME, MOTIVATION, RELATIONSHIP, CHARACTERS, INDUSTRIES, HOLIDAY, COMPANY_TIERS, MONEY, TIER_MIX, FACE_STYLES, DIFFICULTY, ERA } from '../config.js';
+import { drawPerson, peerLook } from './figures.js';
+import { PROJECTS, READINESS, INDUSTRY_STATS, ORG, TIME, MOTIVATION, RELATIONSHIP, CHARACTERS, INDUSTRIES, HOLIDAY, COMPANY_TIERS, MONEY, TIER_MIX, FACE_STYLES, DIFFICULTY, ERA, SCHOOL } from '../config.js';
 
 export function escapeHtml(text) {
   return String(text).replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
@@ -354,8 +354,9 @@ export function careerPanel(game, tab = 'profile') {
   const player = game.player;
   const character = game.character;
   const manager = managerOf(game);
-  const allies = game.org ? employedAgents(game.org).filter((agent) => agent !== player && agent.relationship >= RELATIONSHIP.loyalLine).length : 0;
-  const enemies = game.org ? employedAgents(game.org).filter((agent) => agent !== player && agent.relationship <= RELATIONSHIP.hostileLine).length : 0;
+  const known = game.org ? employedAgents(game.org).filter((agent) => agent !== player) : game.school?.people ?? [];
+  const allies = known.filter((agent) => agent.relationship >= RELATIONSHIP.loyalLine).length;
+  const enemies = known.filter((agent) => agent.relationship <= RELATIONSHIP.hostileLine).length;
   const team = teamHappiness(game);
   const tabs = `<div class="tabs">${[['profile', 'Profile'], ['career', 'Chart'], ['money', 'Money']].map(([id, label]) => `<button class="button small ${tab === id ? 'primary' : ''}" data-career-tab="${id}">${label}</button>`).join('')}</div>`;
   const heading = head(`${character.mbti} · ${escapeHtml(character.archetype)}`, escapeHtml(player.name));
@@ -581,6 +582,13 @@ export const HELP_PAGES = [
     'At the end of each quarter you are reviewed against everyone at your level, paid, and maybe promoted.',
     'Events arrive between quarters. Your choices change your relationships, your health and your future.',
   ] },
+  { title: 'University', items: [
+    'Start at university at 18, or skip it: a direct start counts as an average graduate, with no head start and no penalty.',
+    'Four terms a year: Fall and Spring semesters (60 days, busy), a short Winter Break, and a Summer that opens with one big choice: courses, an internship (from the second summer), research, or a break.',
+    'The sliders become Study, Research, Clubs/Social and Rest, on the same equations as work. Each semester\'s GPA is your study against your classmates\'. Under 2.0 is probation; two probation semesters in a row is expulsion, and you start work as a dropout at the lowest tier.',
+    'People shows your department: an advisor, professors and classmates, with the same relationship scores as colleagues. Clubs win friends; research time wins professors, and a cold email can get you into a lab, where research turns into papers.',
+    'Graduation asks what next: a job (your record picks which employers make an offer), a master\'s or a PhD. After a PhD you can stay in academia as a postdoc. The record matters only at the door: once you have a job, nobody asks about your GPA again.',
+  ] },
   { title: 'Bandwidth and hours', items: [
     'Daily bandwidth = hours × IQ × √health × motivation^0.3. Split it four ways: Delivery, Mentoring, Networking, Recovery.',
     'Delivery drives your review. Mentoring and Networking build promotion readiness and relationships. Recovery protects health and teaches skill.',
@@ -638,7 +646,7 @@ export function timeOffPanel(game) {
     const label = { 5: 'A week away', 10: 'Two weeks away', 20: 'A month away' }[days];
     const detail = game.employment.employed
       ? `${unpaid ? `${unpaid} unpaid days · ` : 'Paid time off · '}travel ${formatMoney(days * HOLIDAY.costPerDay)}${days > 10 ? ' · your manager will notice' : ''}`
-      : `Travel ${formatMoney(days * HOLIDAY.costPerDay)} · the job search slows`;
+      : `Travel ${formatMoney(days * HOLIDAY.costPerDay)} · ${game.stage === 'school' ? 'classes go on without you' : 'the job search slows'}`;
     return `<button class="choice" data-action="holiday" data-days="${days}" ${holiday.allowed ? '' : 'disabled'}>
       <span class="choice-line"><span>${label}</span><span class="tag ${unpaid ? 'warn' : 'good'}">${days} workdays</span></span>
       <span class="choice-blurb">${escapeHtml(detail)}</span></button>`;
@@ -646,11 +654,11 @@ export function timeOffPanel(game) {
   return `${head('Recovery', 'Time off')}
     <p class="lead">${escapeHtml(holiday.reason)}</p>
     <div class="choices">${options}
-      <button class="choice" data-action="fmla" ${fmla.eligible ? '' : 'disabled'}>
+      ${game.stage === 'school' ? '' : `<button class="choice" data-action="fmla" ${fmla.eligible ? '' : 'disabled'}>
         <span class="choice-line"><span>FMLA leave</span><span class="tag blue">60 workdays</span></span>
-        <span class="choice-blurb">${escapeHtml(fmla.reason)}</span></button>
+        <span class="choice-blurb">${escapeHtml(fmla.reason)}</span></button>`}
     </div>
-    <p class="explain">Days away recover health and motivation faster than resting at your desk. You are rated on the days you work; a month or more away counts as leave.</p>`;
+    <p class="explain">${game.stage === 'school' ? 'Days away recover health and motivation faster than resting in your room, but the class keeps studying while you are gone.' : 'Days away recover health and motivation faster than resting at your desk. You are rated on the days you work; a month or more away counts as leave.'}</p>`;
 }
 
 // ── Settings ───────────────────────────────────────────────────────────
@@ -672,7 +680,7 @@ function simulationTable() {
     <p class="explain">Cells show the share of careers reaching Director or VP in that industry; ✕ marks the share ending in breakdown or homelessness when played at a fixed pace. Hover a cell for the management and expert ladders. Index is 0 (easy) to 1 (brutal).</p>`;
 }
 
-export function settingsPanel(settings, soundOn, endScenes, interimScenes) {
+export function settingsPanel(settings, soundOn, endScenes, interimScenes, school = null) {
   const sceneButtons = (scenes) => Object.entries(scenes)
     .map(([id, label]) => `<button class="button small" data-scene="${id}">${escapeHtml(label)}</button>`).join('');
   return `${head('Menu', 'Settings')}
@@ -683,6 +691,7 @@ export function settingsPanel(settings, soundOn, endScenes, interimScenes) {
     </div>
     <details class="developer"><summary>Developer</summary>
       <div class="developer-body">
+        ${school ? schoolJumpControls(school) : ''}
         ${simulationTable()}
         <p class="explain">Replay any cut scene with the current character. Nothing in the career changes.</p>
         <div class="modal-kicker">Endings</div>
@@ -693,6 +702,16 @@ export function settingsPanel(settings, soundOn, endScenes, interimScenes) {
     </details>`;
 }
 
+/** Developer: skip ahead through university, the terms played on the current plan with every card answered by its first choice. */
+function schoolJumpControls({ term, terms }) {
+  return `<div class="modal-kicker">University · term ${term} of ${terms}</div>
+    <div class="settings-row dev-jump"><label for="dev-term">Jump to term</label>
+      <input type="number" id="dev-term" min="${Math.min(terms, term + 1)}" max="${terms}" value="${Math.min(terms, term + 1)}">
+      <button class="button small" data-action="dev-jump-term">Jump</button>
+      <button class="button small" data-action="dev-graduation">Straight to graduation</button></div>
+    <p class="explain">Plays the terms in between on the current plan, every card answered by its first choice.</p>`;
+}
+
 export function menuPanel(hasGame) {
   return `${head('Paused', 'Menu')}
     <div class="choices">
@@ -700,7 +719,8 @@ export function menuPanel(hasGame) {
       <button class="choice" data-action="help">How to play</button>
       <button class="choice" data-action="settings">Settings</button>
       ${hasGame ? '<button class="choice" data-action="save-quit">Save and return to title</button>' : ''}
-      <button class="choice" data-action="new-career">Start a new career</button>
+      <button class="choice" data-action="new-school">New life: start at university</button>
+      <button class="choice" data-action="new-career">New life: start career</button>
     </div>`;
 }
 
@@ -735,10 +755,21 @@ export function storyPanel(game, page) {
       ${page < pages - 1 ? `<button class="button small primary" data-story="${page + 1}">Next</button>` : '<button class="button small primary" data-story="-1">Finish</button>'}</div>`;
 }
 
+// An ending at university: the student, the term, the degree left unfinished.
+const SCHOOL_LINES = {
+  death: (game, outcome) => `${outcome.cause === 'cancer' ? 'Cancer took you' : 'Your heart gave out'} at ${Math.floor(outcome.age)}, in the ${outcome.term}. The department sent flowers, and your seat in the lecture hall stayed empty.`,
+  breakdown: (game, outcome) => `At ${Math.floor(outcome.age)}, in the ${outcome.term}, you could not go on. Burnout ran on with no rest until nothing was left, and the degree was never finished.`,
+};
+
+function outcomeLine(game, outcome) {
+  const school = outcome.stage === 'school' && SCHOOL_LINES[outcome.kind];
+  return school ? school(game, outcome) : OUTCOMES[outcome.kind].line(game, outcome);
+}
+
 /** The ending's title and one-line telling, for the end panel and the shareable page. */
 export function outcomeText(game) {
   const entry = OUTCOMES[game.outcome.kind];
-  return { title: entry.title, line: entry.line(game, game.outcome) };
+  return { title: entry.title, line: outcomeLine(game, game.outcome) };
 }
 
 export function gameOverPanel(game) {
@@ -748,14 +779,16 @@ export function gameOverPanel(game) {
   const support = outcome.kind === 'breakdown'
     ? '<p class="support">This is a game. If work is wearing you down in real life, please talk to someone: in the US call or text 988; elsewhere, findahelpline.com lists free, confidential lines.</p>'
     : '';
-  return `${head(outcome.kind === 'retired' ? 'Career complete' : 'Career over', entry.title, false).replace('<h2>', '<h2 class="outcome-title">')}
-    <p class="lead">${escapeHtml(entry.line(game, outcome))}</p>
-    <div class="figures">${figure('Highest title', escapeHtml(outcome.title))}${figure('Net worth', formatMoney(outcome.netWorth))}${figure('Earned', formatMoney(outcome.lifetimeEarnings))}${figure('Score', outcome.score.toLocaleString())}</div>
+  const inSchool = outcome.stage === 'school';
+  const kicker = inSchool ? 'At university' : outcome.kind === 'retired' ? 'Career complete' : 'Career over';
+  return `${head(kicker, entry.title, false).replace('<h2>', '<h2 class="outcome-title">')}
+    <p class="lead">${escapeHtml(outcomeLine(game, outcome))}</p>
+    <div class="figures">${inSchool ? figure(escapeHtml(outcome.title), `Year ${outcome.yearOfStudy}`) : figure('Highest title', escapeHtml(outcome.title))}${figure('Net worth', formatMoney(outcome.netWorth))}${figure('Earned', formatMoney(outcome.lifetimeEarnings))}${figure('Score', outcome.score.toLocaleString())}</div>
     ${historyChart(game)}
     ${support}
     <div class="actions"><button class="button primary" data-story="0">Read your story: ${escapeHtml(verdict)}</button>
       <button class="button" data-action="share-story">Show my shareable page</button>
-      <button class="button" data-action="same-again">Same person again</button><button class="button" data-action="new-career">New career</button></div>`;
+      <button class="button" data-action="same-again">Same person again</button><button class="button" data-action="new-school">New: at university</button><button class="button" data-action="new-career">New: start career</button></div>`;
 }
 
 const DIFFICULTY_NOTES = {
@@ -790,12 +823,21 @@ export function charactersByDifficulty() {
 }
 
 /** Compact cards for the roster; clicking one opens that character's stats page. */
-export function characterCards() {
+/** Who pays for university: the family's share of the bill, in words. */
+export function familyShareText(character) {
+  const share = character.familySupport ?? 1;
+  if (share >= 1) return 'Family pays for university';
+  if (share >= 0.5) return 'Family pays most of university';
+  return 'Mostly student loans';
+}
+
+export function characterCards(startStage = 'career') {
   return charactersByDifficulty().map((character) => `<button class="pick-card character" data-character="${character.id}">
     ${portrait(character.look, 64)}
     <h3>${escapeHtml(firstNameOf(character))}</h3>
     <div class="tag-row"><span class="tag blue">${character.mbti}</span><span class="tag">IQ ${character.iq}</span><span class="tag">Pol ${character.pol}</span>${bestFit(character.id) ? `<span class="tag good">${bestFit(character.id).track.replace(' ladder', '')}</span>` : ''}</div>
     <p class="archetype">${escapeHtml(character.archetype)}</p>
+    ${startStage === 'school' ? `<p class="family-share ${(character.familySupport ?? 1) < 0.5 ? 'loans' : ''}">${familyShareText(character)}</p>` : ''}
     ${difficultyBadge(character.difficulty)}
   </button>`).join('');
 }
@@ -859,7 +901,7 @@ function wideRow(label, value, scale, word, detail, control = '') {
 }
 
 /** Everything about a character: stats, traits, quirks, difficulty, and the button that begins. */
-export function characterProfile(characterId, faceStyle = null, adjust = {}, birthYear = ERA.defaultBirthYear) {
+export function characterProfile(characterId, faceStyle = null, adjust = {}, birthYear = ERA.defaultBirthYear, startStage = 'career') {
   const base = CHARACTERS.find((entry) => entry.id === characterId);
   if (!base) return '';
   // The numbers shown are the character's with the player's small adjustments applied.
@@ -898,20 +940,21 @@ export function characterProfile(characterId, faceStyle = null, adjust = {}, bir
         <h2>${escapeHtml(firstNameOf(character))}</h2>${difficultyBadge(character.difficulty)}</div>
     </div>
     <p class="profile-blurb">${escapeHtml(character.blurb)} <span class="muted">${escapeHtml(DIFFICULTY_NOTES[character.difficulty])}</span></p>
+    ${startStage === 'school' ? `<p class="best-fit"><strong>University:</strong> ${familyShareText(base)}: the family pays ${Math.round((base.familySupport ?? 1) * 100)}% of tuition and living${(base.familySupport ?? 1) < 1 ? ', and the rest is student debt carried into the career' : ''}.</p>` : ''}
     ${bestFit(character.id) ? `<p class="best-fit"><strong>Best fit:</strong> ${bestFit(character.id).track} · strongest in ${escapeHtml(bestFit(character.id).industry)} · hardest in ${escapeHtml(bestFit(character.id).worst)}</p>` : ''}
     <div class="face-picker"><span>Face</span>${Object.entries(FACE_STYLES).map(([id, entry]) => `<button class="face-chip ${id === (faceStyle ?? character.look.faceStyle) ? 'on' : ''}" data-face-style="${id}">${escapeHtml(entry.label)}</button>`).join('')}</div>
-    ${birthYearPicker(birthYear)}
+    ${birthYearPicker(birthYear, startStage)}
     <div class="tune-bar"><span>Tune the stats with − and +: every step up is paid for by a step down, two at most on any.</span><strong>${points ? `${points} point${points > 1 ? 's' : ''} to spend` : 'Balanced'}</strong>${Object.keys(adjust).some((id) => adjust[id]) ? '<button class="button ghost small" data-adjust-reset>Reset</button>' : ''}</div>
     <div class="profile-stats">${rows}</div>
     <ul class="quirks">${quirks.map((quirk) => `<li>${escapeHtml(quirk)}</li>`).join('')}</ul>`;
 }
 
 /** The birth year: when the career starts, what it pays, and how soon the Super Intelligence Revolution arrives in each field. */
-function birthYearPicker(birthYear) {
-  const start = startYearOf(birthYear);
+function birthYearPicker(birthYear, startStage) {
+  const start = startStage === 'school' ? `starts university ${startYearOf(birthYear, SCHOOL.startAge)}` : `graduates ${startYearOf(birthYear)}`;
   const factor = payFactor(birthYear);
   return `<div class="birth-year">
-    <label for="birth-year"><strong>Born ${birthYear}</strong> · graduates ${start} · starting pay ${factor >= 1 ? '+' : '−'}${Math.abs(Math.round((factor - 1) * 100))}%</label>
+    <label for="birth-year"><strong>Born ${birthYear}</strong> · ${start} · starting pay ${factor >= 1 ? '+' : '−'}${Math.abs(Math.round((factor - 1) * 100))}%</label>
     <input type="range" id="birth-year" min="${ERA.birthYears[0]}" max="${ERA.birthYears[1]}" step="1" value="${birthYear}" aria-label="Birth year" style="--fill:${((birthYear - ERA.birthYears[0]) / (ERA.birthYears[1] - ERA.birthYears[0]) * 100).toFixed(1)}%;--color:#f5c542">
     <div class="birth-scale"><span>${ERA.birthYears[0]}</span><span>${ERA.birthYears[1]}</span></div>
   </div>`;
@@ -951,10 +994,10 @@ const TIER_TAGS = {
   stable: ['Annual reviews', 'Politics count'],
 };
 
-/** The kinds of employer an industry has, plus a random one, for the first-job pick. */
-export function employerCards(industryId) {
+/** The kinds of employer an industry has on offer, plus a random one among them, for the first-job pick. */
+export function employerCards(industryId, offered = null) {
   const industry = INDUSTRIES[industryId];
-  const tiers = TIER_ORDER.filter((tier) => TIER_MIX[industryId]?.[tier]);
+  const tiers = TIER_ORDER.filter((tier) => TIER_MIX[industryId]?.[tier] && (!offered || offered.includes(tier)));
   const cards = tiers.map((tier) => {
     const entry = Math.round(industry.salaries[0] * COMPANY_TIERS[tier].pay / 1000) * 1000;
     const risk = tier === 'startup' ? 'Highest risk' : tier === 'aggressive' ? 'High risk, high reward' : tier === 'mid' ? 'Balanced' : 'Safest';
@@ -967,7 +1010,7 @@ export function employerCards(industryId) {
   cards.push(`<button class="pick-card employer" data-employer="random">
     <h3>Surprise me</h3>
     <div class="tag-row"><span class="tag blue">Drawn by the industry's mix</span></div>
-    <p>Take whatever the market offers a new graduate. Later job hops draw from the whole market either way.</p>
+    <p>Take whichever of these offers the market sends first. Later job hops draw from the whole market either way.</p>
   </button>`);
   return cards.join('');
 }

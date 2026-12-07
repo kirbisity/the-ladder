@@ -10,7 +10,7 @@ import {
 } from './helpers.js';
 import { parentalLeaveStatus, startParentalLeave } from '../game.js';
 import {
-  bumpSocial, isExtrovert, makeCandidate, startDating, marry, addChild, kidsAtHome, kidsUnder, quartersTogether, isDating,
+  bumpSocial, isExtrovert, makeCandidate, datingAge, startDating, marry, addChild, kidsAtHome, kidsUnder, quartersTogether, isDating,
 } from '../family.js';
 
 const firstName = (person) => person.name.split(' ')[0];
@@ -149,7 +149,7 @@ export const ROMANCE = [
     title: 'Someone new',
     cooldown: 6,
     // The circle is where people come from: a bigger one meets someone sooner.
-    weight: (game) => (single(game) && game.player.age >= 22 && game.player.age <= 48
+    weight: (game) => (single(game) && game.player.age >= datingAge(game) && game.player.age <= 48
       ? (SOCIAL.meetBase + SOCIAL.meetPerPoint * (game.social ?? 0)) * ((game.flags.divorceShadow ?? 0) > 0.5 ? 0.3 : 1) : 0),
     onDraw: (game, random) => ({ candidate: makeCandidate(game, random), place: random.pick(MEETING_PLACES) }),
     text: (game, data) => {

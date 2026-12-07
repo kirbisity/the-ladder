@@ -853,6 +853,8 @@ export const FACE_STYLES = {
 export const CHARACTERS = [
   {
     id: 'simon',
+    // Share of university tuition and living costs the family pays; the rest is student loans.
+    familySupport: 1,
     gender: 'male',
     difficulty: 3,
     difficultyIndex: 0.48,
@@ -871,6 +873,7 @@ export const CHARACTERS = [
   },
   {
     id: 'jennifer',
+    familySupport: 0.8,
     gender: 'female',
     difficulty: 3,
     difficultyIndex: 0.43,
@@ -889,6 +892,7 @@ export const CHARACTERS = [
   },
   {
     id: 'chloe',
+    familySupport: 1,
     gender: 'female',
     difficulty: 3,
     difficultyIndex: 0.5,
@@ -910,6 +914,7 @@ export const CHARACTERS = [
   },
   {
     id: 'joseph',
+    familySupport: 0.25,
     gender: 'male',
     difficulty: 4,
     difficultyIndex: 0.75,
@@ -928,6 +933,7 @@ export const CHARACTERS = [
   },
   {
     id: 'richard',
+    familySupport: 1,
     gender: 'male',
     difficulty: 3,
     difficultyIndex: 0.48,
@@ -946,6 +952,7 @@ export const CHARACTERS = [
   },
   {
     id: 'christian',
+    familySupport: 0.85,
     gender: 'male',
     difficulty: 2,
     difficultyIndex: 0.27,
@@ -964,6 +971,7 @@ export const CHARACTERS = [
   },
   {
     id: 'adam',
+    familySupport: 0.9,
     gender: 'male',
     difficulty: 1,
     difficultyIndex: 0.17,
@@ -982,6 +990,7 @@ export const CHARACTERS = [
   },
   {
     id: 'eve',
+    familySupport: 0.3,
     gender: 'female',
     difficulty: 4,
     difficultyIndex: 0.76,
@@ -1000,6 +1009,7 @@ export const CHARACTERS = [
   },
   {
     id: 'chaitravi',
+    familySupport: 0.8,
     gender: 'female',
     difficulty: 2,
     difficultyIndex: 0.32,
@@ -1018,6 +1028,7 @@ export const CHARACTERS = [
   },
   {
     id: 'bill',
+    familySupport: 0.7,
     gender: 'male',
     difficulty: 5,
     difficultyIndex: 0.88,
@@ -1163,4 +1174,258 @@ export const PEERS = {
   // Ambition, 0..1. Colleagues competing for promotions are career-minded:
   // few coast, so a focused player is average among them, not a star.
   ambitionRange: [0.45, 0.95],
+};
+
+// University, the stage before the career (see src/sim/school.js). Four
+// turns a year on the academic calendar; a term's drift on the body and mood
+// scales with its length, because a day costs the same wherever it falls.
+export const SCHOOL = {
+  // Freshmen arrive at 18; four undergraduate years end at the career's start age.
+  startAge: 18,
+  // Fall and spring are full semesters; winter break is short; summer sits between.
+  // Each term's chance of an opening card and of a mid-term card: semesters
+  // are dense, winter break is quiet, summer opens with its own choice.
+  terms: [
+    { id: 'fall', name: 'Fall Semester', days: 60, semester: true, eventChance: 0.85, lifeEventChance: 0.6 },
+    { id: 'winter', name: 'Winter Break', days: 20, semester: false, eventChance: 0.3, lifeEventChance: 0.15 },
+    { id: 'spring', name: 'Spring Semester', days: 60, semester: true, eventChance: 0.85, lifeEventChance: 0.6 },
+    { id: 'summer', name: 'Summer', days: 40, semester: false, eventChance: 0.3, lifeEventChance: 0.35 },
+  ],
+  degreeYears: { undergrad: 4, master: 2, phd: 5 },
+  // Life cards from the rest of the deck still come at university, at this
+  // share of their weight, so the school's own cards dominate.
+  otherLifeCardShare: 0.35,
+  // Majors: a small nudge to what school can change (skill, or the circle of
+  // friends, never IQ or politics, which would be a head start for life), the
+  // industries whose employers read the degree, and the department's fields:
+  // its professors all work in these.
+  majors: {
+    computerScience: { id: 'computerScience', name: 'Computer Science', modifiers: { skill: 2 }, industries: ['tech'], labs: ['ai', 'systems', 'theory'] },
+    economics: { id: 'economics', name: 'Economics', modifiers: { social: 5 }, industries: ['consulting', 'privateEquity'], labs: ['markets', 'development', 'finance'] },
+    physics: { id: 'physics', name: 'Physics', modifiers: { skill: 2 }, industries: ['academia', 'tech'], labs: ['condensedMatter', 'astro', 'particles'] },
+    biology: { id: 'biology', name: 'Biology', modifiers: { skill: 1, social: 2 }, industries: ['academia'], labs: ['genomics', 'neuroscience', 'ecology'] },
+    english: { id: 'english', name: 'English', modifiers: { social: 5 }, industries: ['consulting'], labs: ['humanities', 'literature', 'linguistics'] },
+  },
+  // The default industry is tech, so the default major is the one that feeds it.
+  defaultMajor: 'computerScience',
+  // What the department's professors research, and the projects a lab hands a student.
+  labAreas: {
+    ai: { name: 'machine learning', projects: ['a benchmark nobody has gamed yet', 'pruning a model to fit on a phone', 'why the loss spikes at step 40,000'] },
+    systems: { name: 'distributed systems', projects: ['a cache that survives a datacenter fire', 'tail latency in a toy database'] },
+    theory: { name: 'theory of computation', projects: ['a lower bound nobody believes yet', 'a faster algorithm for a problem nobody has'] },
+    markets: { name: 'behavioural economics', projects: ['how tipping screens change tips', 'a field experiment on late fees'] },
+    development: { name: 'development economics', projects: ['cash transfers in forty villages', 'what a new road does to a market town'] },
+    finance: { name: 'financial economics', projects: ['why small stocks beat big ones, sometimes', 'a century of bank runs in one spreadsheet'] },
+    condensedMatter: { name: 'condensed matter physics', projects: ['a thin film that should not superconduct', 'calibrating a cryostat, mostly'] },
+    astro: { name: 'astrophysics', projects: ['a hundred nights of a star that flickers', 'simulating a galaxy on a borrowed cluster'] },
+    particles: { name: 'particle physics', projects: ['a detector calibration with three thousand authors', 'searching for a bump that is probably noise'] },
+    genomics: { name: 'genomics', projects: ['a gene that only matters in fruit flies at night', 'cleaning ten years of sequencing data'] },
+    neuroscience: { name: 'neuroscience', projects: ['how mice decide to stop exploring', 'sleep spindles in a hundred hours of EEG'] },
+    ecology: { name: 'ecology', projects: ['counting beetles in a meadow, every week, for a year', 'why one pond has frogs and the next has none'] },
+    humanities: { name: 'digital humanities', projects: ['counting who speaks in Victorian novels', 'a database of lost letters'] },
+    literature: { name: 'modern literature', projects: ['the editor who cut a famous novel in half', 'a poet nobody has read since 1931'] },
+    linguistics: { name: 'linguistics', projects: ['how a city\'s accent moved in fifty years', 'a grammar of a language with forty speakers'] },
+  },
+  // Year-of-study gates: a card's weight in years 1..4 (later years use the last).
+  // Freshmen settle in and find clubs; recruiting opens sophomore year; labs
+  // mostly from junior year; senior year is the job hunt and applications.
+  yearWeights: {
+    settling: [3, 0.3, 0, 0],
+    clubs: [2.5, 1, 0.4, 0.2],
+    recruiting: [0, 0.6, 1.5, 1.2],
+    lab: [0.05, 0.2, 1.5, 1.2],
+    senior: [0, 0, 0.15, 2.5],
+  },
+  // Internships open the summer after sophomore year (yearOfStudy 2); the
+  // chance of landing one by year, plus this much per GPA point above 3.0,
+  // plus any lift from the career fair. Below the GPA floor nobody calls back.
+  internship: { fromYear: 2, minGpa: 2.5, chanceByYear: [0, 0.35, 0.6, 0.7], referenceGpa: 3.0, perGpaPoint: 0.25, fairBoost: 0.15, floor: 0.05, cap: 0.92 },
+  // An internship teaches the job itself, near the job's learning rate.
+  internshipLearnRate: 0.8,
+  // Summer: each choice sets the term's plan. Courses cost a public
+  // university's summer tuition for two classes and are graded; a research
+  // summer pays a stipend like an REU's; a summer job pays a little.
+  summer: {
+    plans: {
+      internship: { hours: 9, shares: [0.65, 0, 0.2, 0.15] },
+      courses: { hours: 8, shares: [0.7, 0, 0.1, 0.2] },
+      research: { hours: 8.5, shares: [0.15, 0.6, 0.1, 0.15] },
+      break: { hours: 6, shares: [0.1, 0, 0.4, 0.5] },
+      job: { hours: 8, shares: [0.5, 0, 0.2, 0.3] },
+    },
+    coursesCost: 3000,
+    researchStipend: 5000,
+    jobPay: 4000,
+    breakMotivation: 8,
+    // A summer research program takes students who could not get a lab by email.
+    programBonus: 0.1,
+    researchFromYear: 3,
+  },
+  // Cold-emailing a professor: a base chance, plus GPA above 3.0, the
+  // relationship, and a major that fits the lab, scaled by year (professors
+  // rarely take freshmen) and kept within bounds.
+  coldEmail: { base: 0.2, referenceGpa: 3.0, perGpaPoint: 0.3, perRelationship: 0.004, majorFit: 0.2, byYear: [0.25, 0.5, 1, 1], floor: 0.03, cap: 0.85, assumedGpa: 3.0 },
+  // Research: progress per unit of research output in a lab; a full bar
+  // publishes a paper. A research summer (~0.6) plus two semesters at a
+  // fifth of the day (~0.3 each) is about one paper; a tenth of the day
+  // alone takes most of two years.
+  researchRate: 0.0028,
+  // Lab work is taken for credit, as independent study: in a lab, this share
+  // of research output counts toward the term's grade as well.
+  researchCredit: 0.5,
+  // Clubs: up to three; each lifts classmate relationships and the social
+  // circle by Clubs/Social time (SOCIAL.politicsGain is 12 for comparison).
+  clubs: [
+    { id: 'debate', name: 'the debate society' },
+    { id: 'consulting', name: 'the consulting club' },
+    { id: 'hackers', name: 'the hackathon team' },
+    { id: 'rowing', name: 'the rowing club' },
+    { id: 'acappella', name: 'an a cappella group' },
+    { id: 'paper', name: 'the student newspaper' },
+    { id: 'chess', name: 'the chess club' },
+    { id: 'volunteers', name: 'a tutoring volunteers group' },
+  ],
+  maxClubs: 3,
+  clubRelationshipBonus: 0.5,
+  clubSocialGain: 8,
+  // Academic standing: cumulative GPA under this puts a student on
+  // probation; a second probation semester in a row is expulsion. A
+  // freshman's first semester under the line is only an academic warning,
+  // as at most universities.
+  probationGpa: 2.0,
+  // A steady student whose cumulative GPA is within this of the probation
+  // line sees it on the transcript and studies harder (the bots do too).
+  catchUpMargin: 0.4,
+  warningOnlySemesters: 1,
+  expelAfterProbations: 2,
+  // The department the player knows by name; the rest of the student body is never simulated.
+  department: { professors: 4, classmates: 6 },
+  // Students go to a school that fits them, so classmates are drawn around
+  // the player's own IQ: the curve then ranks effort and luck, not the
+  // character card (at a fixed mean of 130, the 125-150 cast all graded 3.9).
+  classmateIq: { offsetFromPlayer: 0, deviation: 10 },
+  // Most students spend a little over a standard day on school, 45 to 75% of
+  // it studying by ambition: about two thirds on average, as a steady
+  // student does, so steady study sits at the class median (a GPA near 3.3).
+  classmateHours: { mean: 8.5, deviation: 1 },
+  classmateStudyShare: [0.45, 0.75],
+  professorAge: [34, 66],
+  professorIq: { mean: 140, deviation: 8 },
+  // Grades are curved against the whole class, which the classmates sample;
+  // the spread never falls under this share of the class mean.
+  gradeSpreadFloor: 0.1,
+  // Luck on exam day: a term's study score is scaled by a normal draw of this spread.
+  gradeLuck: 0.08,
+  // Class percentile to grade points, linear between points. The median US
+  // college GPA is about 3.2; the top tenth of a class earns straight As.
+  gradeCurve: [[0, 1.7], [0.1, 2.3], [0.3, 3.0], [0.5, 3.3], [0.75, 3.7], [0.92, 4.0]],
+  // Coursework teaches the field, not the job: school learning counts at this
+  // share, from a freshman skill of 2, so a steady graduate arrives with about
+  // the skill a direct starter has (SKILL.startMean: a CS major, +2, at ~20.7;
+  // a major that lifts the social circle instead at ~19) and nobody who skips
+  // school is behind.
+  startSkill: 2,
+  skillLearnRate: 0.4,
+  // Relationships at school: clubs and social time win classmates, research
+  // time wins the advisor (same 5% decay a term as colleagues). A gain counts
+  // per tenth of the day (perShare) and scales with hours against a standard
+  // eight-hour day.
+  relationships: { classmateGain: 2, advisorGain: 3, decay: 0.05, perShare: 10, standardHours: 8 },
+  // A freshman's first plan: half the day studying, a little research
+  // reading, the rest friends and rest. A standard day plus a half hour.
+  startPlan: { hours: 8.5, shares: [0.5, 0.1, 0.2, 0.2] },
+  // A student sets their own hours and picks their classes: as much freedom
+  // as an academic has (INDUSTRIES.academia.autonomy), for those who need it.
+  autonomy: 0.7,
+  // A semester's transcript lands like a review (the career's moodFromRating):
+  // [lowest term GPA, mood]. Straight As feel a little short of "exceeds" (a transcript is not a raise); under a C, like a bad review.
+  gradeMood: [[3.7, 2], [3.0, 1], [2.0, 0], [0, -6]],
+  // The family cushion a direct starter has (MONEY.startSavings), held from 18.
+  startSavings: 12000,
+  // Net price after grants at a public university: tuition, then room,
+  // board and books beyond what a campus job covers. Spread evenly over the
+  // four terms; the family pays its share (familySupport on the character).
+  tuitionPerYear: 8000,
+  livingPerYear: 8000,
+  // Federal student loans, about 5.5% a year, not the credit rate on other debt.
+  loanInterestPerQuarter: 0.014,
+  // A paid internship summer: about $20 an hour for ten weeks, after tax.
+  internshipPayPerTerm: 12000,
+  // Term-time pay: a library desk job (ten hours a week at $15 for ten weeks)
+  // and grading for a course (a grader's flat stipend).
+  campusJobPay: 1500,
+  graderPay: 2000,
+  // A competition (hackathon, case competition, poster prize): a base chance,
+  // plus skill above a sophomore's (10) and IQ above a strong student's
+  // (120); the rest of the field is strong too, so even the best win at most 60%.
+  competition: { base: 0.15, referenceSkill: 10, perSkillPoint: 1 / 60, referenceIq: 120, perIqPoint: 1 / 200, floor: 0.05, cap: 0.6 },
+  // The campus-job card comes up more for students who pay more of their own way.
+  campusJobWeight: { base: 0.8, perLoanShare: 1 },
+  // Grad school (a master's or a PhD) runs on the same terms. Its own year
+  // shifts, by degree: coursework, then qualifying exams (PhD), research and
+  // the thesis. A card's weight in each year; later years use the last.
+  gradYearWeights: {
+    master: { coursework: [2.5, 1], quals: [0, 0], research: [0.6, 1.2], thesis: [0.2, 2.5], conference: [0.3, 0.8] },
+    phd: { coursework: [2.5, 1, 0, 0, 0], quals: [0.2, 2.5, 0.5, 0, 0], research: [0.5, 1, 2, 2, 1.5], thesis: [0, 0, 0.3, 1.2, 3], conference: [0.1, 0.5, 1.2, 1.5, 1.2] },
+  },
+  grad: {
+    // Grades only in the coursework years; a PhD is judged by quals and papers after that.
+    gradedYears: { master: 2, phd: 2 },
+    // A grad student's day: coursework years study first, with lab work for
+    // credit; research years live in the lab.
+    plans: {
+      coursework: { hours: 9, shares: [0.5, 0.3, 0.1, 0.1] },
+      research: { hours: 9, shares: [0.15, 0.6, 0.1, 0.15] },
+    },
+    // A grad paper is first-author work: a full bar takes this much longer than an undergraduate's.
+    researchRate: { master: 0.6, phd: 0.5 },
+    // Net tuition for a public master's; living as an undergraduate's, shared
+    // with the family the same way. A PhD waives tuition, the department pays
+    // a stipend that covers a grad student's full living costs, and the family pays nothing.
+    masterTuitionPerYear: 16000,
+    phdLivingPerYear: 34000,
+    // Internships open from the first summer of grad school at this chance (plus GPA, as undergrad).
+    internshipChance: 0.6,
+    // The qualifying exam: sat from the second year, every semester until
+    // passed; a second fail ends the PhD with a master's ("mastering out").
+    // The chance is a base, plus skill above a new graduate's (SKILL.startMean),
+    // plus grades above the median, plus months of study.
+    quals: { year: 2, attempts: 2, base: 0.45, perSkillPoint: 0.01, referenceSkill: 20, perGpaPoint: 0.25, studyBonus: 0.2, floor: 0.15, cap: 0.95 },
+  },
+  // Admission: a base chance by degree, plus GPA above the median, papers
+  // (which count heavily for a PhD), the advisor's letter, and whether the
+  // student applied in the fall of senior year (late applications fare worse).
+  // Calibrated so a strong record (a paper, a GPA near 3.5) is more likely
+  // admitted than not, and most academia-minded steady students reach a PhD.
+  admission: {
+    master: { base: 0.55, perGpaPoint: 0.35, perPaper: 0.1 },
+    phd: { base: 0.3, perGpaPoint: 0.35, perPaper: 0.25 },
+    medianGpa: 3.3,
+    perAdvisorRelationship: 0.002,
+    appliedBonus: 0.1,
+    lateApplication: -0.1,
+    // A senior thesis is a writing sample a committee can read.
+    thesisBonus: 0.1,
+    floor: 0.02,
+    cap: 0.95,
+  },
+  // A PhD pays no tuition and a stipend that covers living.
+  phdStipendPerYear: 36000,
+  // The first offers. The record moves the employer tiers on offer, a step
+  // at most: the median record (and a direct start) gets every tier but the
+  // best-paying one; a strong record adds it; a weak one loses the next one
+  // too; an expelled student gets the lowest-paying tier only. Nothing after
+  // the first job reads the record. medianRecord is the steady bots' median
+  // graduate (GPA ~3.3, an internship half the time, no papers, a department that likes them
+  // at about 30: network is the mean relationship across the department).
+  offers: {
+    medianRecord: { gpa: 3.3, internships: 0.5, papers: 0, network: 30, jobHunt: null, expelled: false },
+    perGpaPoint: 0.8,
+    perInternship: 0.3,
+    perPaper: 0.35,
+    perNetworkPoint: 0.01,
+    preparedBonus: 0.2,
+    strongScore: 0.6,
+    weakScore: -0.6,
+  },
 };

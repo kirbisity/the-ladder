@@ -29,6 +29,11 @@ export function reserveAgentIds(highestId) {
   nextAgentId = Math.max(nextAgentId, highestId + 1);
 }
 
+/** Tests only: start the id counter again, as a fresh page load would. */
+export function resetAgentIdsForTest(next = 1) {
+  nextAgentId = next;
+}
+
 export function clamp(value, low, high) {
   return Math.min(high, Math.max(low, value));
 }
@@ -302,7 +307,8 @@ export function motivationTarget(agent, context, terms = null) {
   addTerm(terms, 'Recent events', context.moodModifier ?? 0);
   const weekendDrain = plan.weekends ? WEEKEND.motivationCost * (traits.exhaustionResistance ?? 1) : 0;
   addTerm(terms, 'Working weekends', -weekendDrain);
-  const fit = (fieldFit(agent, context) - 1) * MOTIVATION.fieldFitWeight;
+  // A student feels suited (or not) to the major as to its field (context.fitIndustry); output is unaffected.
+  const fit = ((context.fitIndustry ? agent.traits.industryFit?.[context.fitIndustry] ?? 1 : fieldFit(agent, context)) - 1) * MOTIVATION.fieldFitWeight;
   addTerm(terms, 'Suited to this field', context.employed ? fit : 0);
   addTerm(terms, 'Burnout', -burnoutDrag);
   const life = context.lifeTerms ?? [];
@@ -371,6 +377,8 @@ export function stepDay(agent, context) {
   const quarter = agent.quarter;
   const days = TIME.daysPerQuarter ?? 60;
   const traits = agent.traits;
+  // School learning counts at a share of the job's (see SCHOOL.skillLearnRate).
+  const learnRate = context.learnRate ?? 1;
   quarter.days += 1;
 
   const bandwidth = totalBandwidth(agent);
@@ -400,9 +408,9 @@ export function stepDay(agent, context) {
 
     advanceProject(agent, coreOutput, citizenship, context.industry);
     stepIndustryDay(agent, context, coreOutput, politics, notes);
-    agent.skill += SKILL.learnFromWork * shares[CORE] * (1 - agent.skill / 100) / days;
+    agent.skill += SKILL.learnFromWork * learnRate * shares[CORE] * (1 - agent.skill / 100) / days;
   }
-  agent.skill += SKILL.learnFromRest * shares[RECOVERY] * (1 - agent.skill / 100) / days;
+  agent.skill += SKILL.learnFromRest * learnRate * shares[RECOVERY] * (1 - agent.skill / 100) / days;
 
   agent.health += healthDrift(agent, healthTarget(agent, context)) / days;
   agent.motivation += motivationDrift(agent) * (motivationTarget(agent, context) - agent.motivation) / days;

@@ -22,6 +22,7 @@ export const THEMES = {
   consulting: { name: 'Consulting · Client site', floor: 'carpet', floorColor: '#8e99a8', wall: '#e8edf3', window: 'big', desks: 'hot', lights: 'panels', props: ['boardroom', 'flipchart', 'bag', 'screenwall', 'cooler', 'plant'], screen: '#2f855a' },
   equity: { name: 'Private equity', floor: 'parquet', floorColor: '#7a4f2f', wall: '#5b3d2b', paneled: true, window: 'skyline', desks: 'wood', lights: 'lamps', props: ['tombstones', 'rug', 'globe', 'bar', 'portrait', 'lamp'], screen: '#276749' },
   academiaNew: { name: 'Academia · Research building', floor: 'carpet', floorColor: '#b9c3d0', wall: '#eef2f6', window: 'big', desks: 'standing', lights: 'pendants', props: ['bookwall', 'whiteboard', 'plant', 'papers', 'mug', 'cooler'], screen: '#6b46c1' },
+  campus: { name: 'University · Campus', floor: 'wood', floorColor: '#c79a62', wall: '#e6dcc4', window: 'trees', desks: 'wood', lights: 'pendants', props: ['bookwall', 'chalkboard', 'papers', 'mug', 'plant', 'clock'], screen: '#2f6f8f' },
   academia: { name: 'Academia · Study', floor: 'wood', floorColor: '#b88a56', wall: '#d9cdb5', window: 'trees', desks: 'wood', lights: 'lamps', props: ['bookwall', 'chalkboard', 'papers', 'mug', 'lamp', 'globe'], screen: '#6b46c1' },
 };
 
@@ -29,8 +30,10 @@ export const THEMES = {
  * Which setting an industry and company tier work in. Academia keeps its
  * study (a glass research building at the high-growth end); consulting and
  * private equity keep their genre across tiers, the steady tier dressed down.
+ * At university the room is the campus: the library, the seminar room and a lab.
  */
-export function officeThemeFor(industryId, companyTier) {
+export function officeThemeFor(industryId, companyTier, stage = 'career') {
+  if (stage === 'school') return 'campus';
   if (industryId === 'tech') return { startup: 'startup', aggressive: 'growth', mid: 'established', stable: 'steady' }[companyTier] ?? 'established';
   if (industryId === 'consulting') return companyTier === 'stable' ? 'steady' : 'consulting';
   if (industryId === 'privateEquity') return 'equity';

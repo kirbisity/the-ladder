@@ -73,9 +73,9 @@ export function byIndustry(game, variants) {
   return variants[game.industry.id] ?? variants.default ?? variants.tech;
 }
 
-/** Health cover: an employer plan, or COBRA while out of work. */
+/** Health cover: an employer plan, COBRA while out of work, or a student health plan. */
 export function insured(game) {
-  return game.employment.employed || Boolean(game.flags.cobra);
+  return game.employment.employed || Boolean(game.flags.cobra) || game.stage === 'school';
 }
 
 /** Pay a bill from savings. Returns the amount, formatted, for the card's result. */

@@ -6,7 +6,7 @@
 // sooner at the lower levels, and every five years both step up a wave: the
 // safest place is higher up.
 
-import { ERA, TIME } from '../config.js';
+import { ERA, TIME, SCHOOL } from '../config.js';const TERMS_A_YEAR = SCHOOL.terms.length;
 
 export function clampBirthYear(year) {
   const [low, high] = ERA.birthYears;
@@ -24,18 +24,37 @@ export function industryForEra(industry, birthYear) {
   return { ...industry, salaries: industry.salaries.map((salary) => Math.round(salary * factor / 1000) * 1000), payFactor: factor, unscaled: industry };
 }
 
-export function startYearOf(birthYear) {
-  return clampBirthYear(birthYear) + TIME.startAge;
+/** The year the game starts: the year of turning the stage's start age (22 for the career). */
+export function startYearOf(birthYear, startAge = TIME.startAge) {
+  return clampBirthYear(birthYear) + startAge;
 }
 
-/** The calendar year a quarter falls in. */
+/**
+ * The calendar year a quarter falls in. At university the academic year
+ * starts in the fall (the enrolment year) and every later term of it falls in
+ * the next calendar year. The career's quarters keep their calendar; after a
+ * hand-off in the middle of an academic year, it moves on a year so the
+ * calendar never runs backwards.
+ */
 export function calendarYear(game, quarterIndex = game.quarterIndex) {
-  return (game.startYear ?? startYearOf(ERA.defaultBirthYear)) + Math.floor(quarterIndex / 4);
+  const start = game.startYear ?? startYearOf(ERA.defaultBirthYear);
+  const schoolEnd = game.stage === 'school' ? Infinity : game.schoolEndQuarter ?? 0;
+  const termsAfterFall = TERMS_A_YEAR - 1;
+  if (quarterIndex < schoolEnd) return start + Math.floor((quarterIndex + termsAfterFall) / TERMS_A_YEAR);
+  return start + Math.floor(quarterIndex / 4) + (schoolEnd % TERMS_A_YEAR ? 1 : 0);
 }
 
 /** The quarter the revolution reaches this career's field. */
 export function sirQuarter(game) {
   const year = ERA.sirYear[game.industry.id] ?? ERA.sirYear.tech;
+  const start = game.startYear ?? startYearOf(ERA.defaultBirthYear);
+  if (start >= year) return ERA.lateStarterDelayQuarters;
+  return (year - start) * 4;
+}
+
+/** The quarter the revolution first reaches any field: the news a student meets at university. */
+export function worldSirQuarter(game) {
+  const year = Math.min(...Object.values(ERA.sirYear));
   const start = game.startYear ?? startYearOf(ERA.defaultBirthYear);
   if (start >= year) return ERA.lateStarterDelayQuarters;
   return (year - start) * 4;

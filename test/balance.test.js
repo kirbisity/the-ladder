@@ -8,10 +8,10 @@ import { playCareer } from '../src/sim/bots.js';
 
 const CAREERS = 12;
 
-function sweep(policyName, characterId = 'simon', industryId = 'tech') {
+function sweep(policyName, characterId = 'simon', industryId = 'tech', startStage = 'career') {
   const results = [];
   for (let index = 0; index < CAREERS; index += 1) {
-    results.push(playCareer({ seed: 5000 + index, characterId, industryId, policyName }));
+    results.push(playCareer({ seed: 5000 + index, characterId, industryId, policyName, startStage }));
   }
   const share = (predicate) => results.filter(predicate).length / results.length;
   return { results, share };
@@ -60,4 +60,29 @@ test('every defeat state is reachable by some style of play', () => {
   assert.ok(grinder.share((entry) => entry.outcome === 'death') > 0, 'death');
   assert.ok(grinder.share((entry) => entry.outcome === 'breakdown') > 0, 'breakdown');
   assert.ok(erratic.share((entry) => entry.outcome === 'homeless') > 0, 'homelessness');
+});
+
+test('from a school start, the same targets hold: steady play retires, the top stays rare', () => {
+  const retires = (entry) => entry.outcome === 'retired' || entry.outcome === 'fire';
+  const median = (sample) => sample.results.map((entry) => entry.peakLevel).sort((a, b) => a - b)[CAREERS >> 1];
+  const schoolBalanced = sweep('balanced', 'simon', 'tech', 'school');
+  const schoolAdaptive = sweep('adaptive', 'simon', 'tech', 'school');
+  const schoolMinimal = sweep('minimal', 'simon', 'tech', 'school');
+  const schoolGrinder = sweep('grinder', 'simon', 'tech', 'school');
+  assert.ok(schoolBalanced.share(retires) >= 0.8, `balanced ${schoolBalanced.share(retires)}`);
+  assert.ok(schoolAdaptive.share(retires) >= 0.8, `adaptive ${schoolAdaptive.share(retires)}`);
+  assert.ok(schoolAdaptive.share((entry) => entry.peakLevel >= 3) >= 0.8, 'the middle is reachable');
+  assert.ok(schoolAdaptive.share((entry) => entry.peakLevel === 7) <= 0.25, 'the top is not');
+  assert.ok(schoolMinimal.share(retires) >= 0.5);
+  assert.ok(schoolMinimal.share((entry) => entry.peakLevel >= 5) <= 0.1);
+  assert.ok(median(schoolBalanced) > median(schoolMinimal));
+  assert.ok(schoolGrinder.share((entry) => entry.outcome === 'death' || entry.outcome === 'breakdown') >= 0.6);
+});
+
+test('a mostly-loan student still retires on steady play, debt and all', () => {
+  const retires = (entry) => entry.outcome === 'retired' || entry.outcome === 'fire';
+  for (const policyName of ['balanced', 'adaptive']) {
+    const sample = sweep(policyName, 'joseph', 'tech', 'school');
+    assert.ok(sample.share(retires) >= 0.8, `${policyName} ${sample.share(retires)}`);
+  }
 });

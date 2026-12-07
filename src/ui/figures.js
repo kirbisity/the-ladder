@@ -32,8 +32,8 @@ export function drawHead(context, x, y, r, look, { expression = null, time = 0, 
 }
 
 /** A worker at a desk, seen from behind and to the side, typing. */
-export function drawSeatedWorker(context, seatX, seatY, u, look, { time = 0, typingRate = 1, posture = 'upright' } = {}) {
-  drawFigure3D(context, seatX, seatY, u, look, { pose: 'typing', view: 'back', posture, time: time * typingRate * 4.5 });
+export function drawSeatedWorker(context, seatX, seatY, u, look, { time = 0, typingRate = 1, posture = 'upright', yaw = undefined } = {}) {
+  drawFigure3D(context, seatX, seatY, u, look, { pose: 'typing', view: 'back', posture, time: time * typingRate * 4.5, yaw });
 }
 
 export function peerLook(id) {

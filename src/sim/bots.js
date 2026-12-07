@@ -4,7 +4,8 @@
 
 import { createGame, setPlan, chooseEventOption, startRunning, runDay, closeQuarter, netWorth, takeFmla, fmlaStatus, fireNumber } from './game.js';
 import { clamp, projectFor, projectsOpenTo, healthTarget, stagnationYears } from './agent.js';
-import { READINESS, INDUSTRY_STATS, BANDWIDTH, FIRE } from '../config.js';
+import { READINESS, INDUSTRY_STATS, BANDWIDTH, FIRE, SCHOOL } from '../config.js';
+import { inGradSchool, gradPlan, gradesSlipping } from './school.js';
 
 function preferTags(order) {
   return (game, choices) => {
@@ -144,6 +145,11 @@ export const POLICIES = {
   minimal: fixed({ hours: 8, shares: [0.6, 0.1, 0.1, 0.2], openness: 0.3, project: 'safe' }, ['safe', 'rest']),
   balanced: fixed({ hours: 9, shares: [0.55, 0.15, 0.15, 0.15], openness: 0.3, project: 'visible' }, ['safe', 'kind']),
   politician: fixed({ hours: 9.5, shares: [0.35, 0.15, 0.45, 0.05], openness: 0.3, project: 'visible', politicsFocus: 'upward' }, ['ambitious', 'selfish', 'safe']),
+  // Skips class for friends and sleep, at university and after: the test that expulsion can happen.
+  neglect: {
+    ...fixed({ hours: 7, shares: [0.45, 0.1, 0.05, 0.4], openness: 0.5, project: 'safe' }, ['rest', 'kind', 'safe']),
+    schoolPlan: { hours: 6.5, shares: [0.35, 0, 0.35, 0.3], openness: 0.5 },
+  },
   // The thoughtful player also takes FMLA when burned out, if eligible.
   adaptive: { plan: adaptivePlan, choose: adaptiveChoose, useFmla: (game) => game.player.burnout.active && fmlaStatus(game).eligible },
   random: {
@@ -160,8 +166,70 @@ export const POLICIES = {
   },
 };
 
+// At university a bot studies its own way (most study-heavy and balanced),
+// follows the summer it chose, and rests harder when burned out.
+const STUDENT_PLAN = { hours: 8.5, shares: [0.55, 0.1, 0.2, 0.15], openness: 0.3 };
+const STUDENT_BURNOUT_PLAN = { hours: 7.5, shares: [0.35, 0.05, 0.1, 0.5], openness: 0.3 };
+// Grades near the probation line: a steady student cuts the social time and studies.
+const STUDENT_CATCH_UP_PLAN = { hours: 9.5, shares: [0.75, 0, 0.1, 0.15], openness: 0.3 };
+// A student set on academia: a quarter of the day on research once in a lab (before that it is more study).
+const STUDENT_RESEARCH_PLAN = { hours: 8.5, shares: [0.45, 0.25, 0.15, 0.15], openness: 0.3 };
+
+/** Whether this student means to stay in academia: they picked it at the start. */
+const academiaMinded = (game) => game.industry.id === 'academia';
+
+function studentPlan(game, policy) {
+  if (game.player.burnout.active) return STUDENT_BURNOUT_PLAN;
+  const summer = SCHOOL.summer.plans[game.school.summer];
+  if (summer) return summer;
+  if (policy.schoolPlan) return policy.schoolPlan;
+  if (gradesSlipping(game)) return STUDENT_CATCH_UP_PLAN;
+  if (inGradSchool(game)) return { ...gradPlan(game), openness: 0.3 };
+  return academiaMinded(game) ? STUDENT_RESEARCH_PLAN : STUDENT_PLAN;
+}
+
+// The cards an academia-minded student answers the research way: write to
+// the professor, apply to programs, write the thesis, present honestly, go to
+// the conference.
+const RESEARCH_ANSWERS = { coldEmail: 'ambitious', gradApplications: 'ambitious', seniorThesis: 'ambitious', labMeeting: 'kind', conference: 'ambitious' };
+
+function researchDecision(game, id, choices) {
+  if (id === 'summerChoice') {
+    const research = choices.findIndex((choice) => /research/i.test(choice.label));
+    return research >= 0 ? research : null;
+  }
+  const tag = RESEARCH_ANSWERS[id];
+  const index = tag ? choices.findIndex((choice) => choice.tag === tag) : -1;
+  return index >= 0 ? index : null;
+}
+
+/**
+ * Leaving school, every policy does what its start screen asked for: a
+ * student who picked academia applies for a PhD and stays for the postdoc;
+ * everyone else takes a job in the field they picked (the first choice).
+ * A dropout takes the job on offer.
+ */
+function schoolDecision(game, choices) {
+  const id = game.currentEvent?.event.id;
+  if (id === 'expelled') return 0;
+  if (game.stage === 'school' && academiaMinded(game) && id !== 'graduation') return researchDecision(game, id, choices);
+  if (id !== 'graduation') return null;
+  if (game.industry.id !== 'academia') return 0;
+  const academic = choices.findIndex((choice) => choice.path === 'academia' || choice.level === 'phd');
+  return Math.max(0, academic);
+}
+
+function answer(game, policy) {
+  const choices = game.currentEvent.choices;
+  chooseEventOption(game, schoolDecision(game, choices) ?? policy.choose(game, choices));
+}
+
 // Plans name a project by role; the industry decides which project that is.
 function applyPlan(game, policy) {
+  if (game.stage === 'school') {
+    setPlan(game, { ...studentPlan(game, policy) });
+    return;
+  }
   const plan = { ...policy.plan(game) };
   const open = projectsOpenTo(game.player, game.industry);
   const wanted = projectFor(game.industry, plan.project ?? 'safe');
@@ -175,7 +243,7 @@ function applyPlan(game, policy) {
 export function playQuarter(game, policy) {
   let guard = 0;
   while (game.currentEvent && guard < 10) {
-    chooseEventOption(game, policy.choose(game, game.currentEvent.choices));
+    answer(game, policy);
     guard += 1;
   }
   if (game.outcome) return null;
@@ -185,7 +253,7 @@ export function playQuarter(game, policy) {
   startRunning(game);
   while (game.phase === 'running') {
     if (game.currentEvent) {
-      chooseEventOption(game, policy.choose(game, game.currentEvent.choices));
+      answer(game, policy);
       continue;
     }
     const { notes } = runDay(game);
@@ -206,8 +274,8 @@ export function playQuarter(game, policy) {
  */
 // Balance is measured on the career, not on fate: crashes, fires and cancer are switched off, so a character's
 // retirement rate does not hang on whether the dice took them in a car.
-export function playCareer({ seed, characterId, industryId, policyName, tierLock = null, track = null, birthYear = undefined }) {
-  const game = createGame({ seed, characterId, industryId, tierLock, misfortune: false, birthYear });
+export function playCareer({ seed, characterId, industryId, policyName, tierLock = null, track = null, birthYear = undefined, startStage = 'career' }) {
+  const game = createGame({ seed, characterId, industryId, tierLock, misfortune: false, birthYear, startStage });
   game.botForceTrack = track;
   game.botRandom = (function makeBotRandom() {
     let state = seed * 7919 + 13;

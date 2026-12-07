@@ -172,6 +172,8 @@ h2, h3 { margin: 0; text-wrap: balance; }
 .pick-card.character .portrait { grid-row: span 4; width: 56px; height: 56px; }
 .pick-card.character h3 { font-size: 20px; }
 .pick-card.character .archetype { font-size: 13px; }
+.pick-card.character .family-share { font-size: 12px; margin: 2px 0 6px; color: var(--good, #6fcf97); }
+.pick-card.character .family-share.loans { color: var(--warn, #f2c94c); }
 .pick-grid.employers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pick-card.employer h3 { font-size: 22px; }
 .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1035,3 +1037,18 @@ details.developer[open] summary { margin-bottom: 8px; }
 html, body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
 canvas { touch-action: none; }
+
+/* University: the people map reuses the org nodes, coloured by where each person stands with you. */
+.org-node.person { display: flex; align-items: center; gap: 6px; text-align: left; cursor: default; }
+.org-node.person .portrait { width: 32px; height: 32px; flex: 0 0 auto; }
+.org-node.person .person-text { display: grid; }
+.org-node.person .relation { min-width: 0; text-align: left; }
+.org-node.ally { border-color: #46b96b; }
+.org-node.enemy { border-color: #e5484d; }
+.pick-card.major.selected { border-color: #5f9bff; }
+.dev-jump { flex-wrap: wrap; justify-content: flex-start; }
+.dev-jump input { width: 64px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--panel-line); background: var(--panel-raised); color: inherit; font: inherit; }
+@media (max-width: 640px), (max-height: 640px) {
+  .org-node.person .portrait { display: none; }
+  .people-map { gap: 6px; }
+}

@@ -4,7 +4,7 @@
 // formula as extra terms (lifeMoodTerms). The partner is a simulated
 // person with a job, a body, a mood and a temperament.
 
-import { SOCIAL, FAMILY, MONEY, WEEKEND } from '../config.js';
+import { SOCIAL, FAMILY, MONEY, WEEKEND, SCHOOL, TIME } from '../config.js';
 import { RECOVERY, POLITICS, clamp, blowResilience } from './agent.js';
 import { record } from './story.js';
 import { illnessMoodTerms, illnessFamilyTerm, advanceIllness, widow } from './misfortune.js';
@@ -34,7 +34,7 @@ export function socialGain(game) {
   const raw = parts.reduce((sum, part) => sum + part.value, 0);
   const temperament = isExtrovert(player) ? SOCIAL.extrovertGain : SOCIAL.introvertGain;
   const evenings = clamp(1 - SOCIAL.hoursPenaltyPerHour * Math.max(0, plan.hours - 9), SOCIAL.gainFloor, 1);
-  const work = (game.employment.employed ? 1 : SOCIAL.joblessGainShare) * (plan.weekends ? WEEKEND.socialShare : 1);
+  const work = (game.employment.employed || game.stage === 'school' ? 1 : SOCIAL.joblessGainShare) * (plan.weekends ? WEEKEND.socialShare : 1);
   const total = raw * temperament * evenings * work;
   return { total, parts, temperament, evenings, work };
 }
@@ -147,6 +147,11 @@ export function divorceLineFor(warmth) {
   return Math.round(36 - warmth * 22);
 }
 
+/** The age dating opens: the start of the stage, university or the first job. */
+export function datingAge(game) {
+  return game.stage === 'school' ? SCHOOL.startAge : TIME.startAge;
+}
+
 /**
  * Someone the player might meet: the opposite gender, close in age, with a
  * job, a body and a temperament of their own. Plain data, so it survives a
@@ -154,7 +159,8 @@ export function divorceLineFor(warmth) {
  */
 export function makeCandidate(game, random) {
   const gender = game.character?.gender === 'female' ? 'male' : 'female';
-  const age = Math.round(clamp(game.player.age + random.int(-4, 3), 23, 55));
+  const youngest = game.stage === 'school' ? SCHOOL.startAge : TIME.startAge + 1;
+  const age = Math.round(clamp(game.player.age + random.int(-4, 3), youngest, 55));
   const career = random.pick(PARTNER_CAREERS);
   const warmth = Math.round(random.between(0.1, 0.95) * 100) / 100;
   const raiseYears = Math.max(0, Math.min(age, FAMILY.partnerRaiseUntil) - 28);
@@ -259,7 +265,7 @@ export function familyTarget(game) {
   add('Temperament', (partner.warmth - 0.5) * FAMILY.warmthWeight);
   if (player.plan.weekends) add('Weekends at work', -WEEKEND.familyCost);
   if (game.savings < 0) add('Money worries', -FAMILY.debtStrain);
-  if (!game.employment.employed) add('The job search', -FAMILY.joblessStrain);
+  if (!game.employment.employed && game.stage !== 'school') add('The job search', -FAMILY.joblessStrain);
   if (game.family?.boostQuarters > 0) add('Making an effort', game.family.boost);
   if (illnessFamilyTerm(game)) add(`${partner.name.split(' ')[0]}'s illness fills the house`, illnessFamilyTerm(game));
   if (partner.motivation < 35) add(`${partner.name.split(' ')[0]} is low`, -(35 - partner.motivation) * 0.3);

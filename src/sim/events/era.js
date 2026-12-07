@@ -37,6 +37,27 @@ export const SIR_EVENT = {
   ],
 };
 
+/** The revolution, met at university: the industry's own shock waits for the career. */
+export const SIR_SCHOOL_EVENT = {
+  id: 'superIntelligenceSchool',
+  category: 'arc',
+  scope: 'any',
+  title: 'The Super Intelligence Revolution',
+  text: (game, data) => `${data.year}. It happens over a single weekend. A model that can do most of what the jobs you are studying for do ships on a Friday; by Monday half your class is asking whether the degree still means anything. AI stocks have doubled. The professors cancel a lecture to argue about it.`,
+  choices: [
+    { label: 'Learn the tools before anyone asks you to', tag: 'ambitious', apply: (game) => {
+      game.player.skill = clamp(game.player.skill + 4, 0, 100);
+      game.player.motivation -= 3;
+      game.player.health -= 2;
+      return 'Nights and a weekend on agents and evals. On Monday the study group asks you.';
+    } },
+    { label: 'Keep your head in the coursework', tag: 'safe', apply: (game) => {
+      game.player.motivation -= 4;
+      return 'You study for the exam in front of you. The future can wait a semester.';
+    } },
+  ],
+};
+
 /** Offered once, at fifty: retire now, as an ordinary retirement, or carry on to sixty. */
 export function retireEvent() {
   return {

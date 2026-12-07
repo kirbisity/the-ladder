@@ -20,7 +20,8 @@
       <h1 class="logo">The Ladder</h1>
       <p class="tagline">Forty years. Sixty workdays a quarter. Every colleague runs the same equations you do.</p>
       <div class="title-actions">
-        <button class="button primary" data-action="new-career">New career</button>
+        <button class="button primary" data-action="new-school">Start at university</button>
+        <button class="button" data-action="new-career">Start career</button>
         <button class="button" data-action="continue" hidden>Continue</button>
         <button class="button ghost" data-action="help">How to play</button>
         <button class="button ghost" data-action="settings">Settings</button>
@@ -37,6 +38,16 @@
     </header>
     <div class="pick-grid characters" id="character-grid"></div>
     <p class="pick-hint">Choose someone to read their stats.</p>
+  </section>
+
+  <!-- Major (university start) -->
+  <section id="screen-major" class="screen screen-pick" data-screen="major" hidden>
+    <header class="pick-header">
+      <button class="button ghost small" data-action="back-character">Back</button>
+      <h2>Choose your major</h2>
+      <span class="step">2 / 3</span>
+    </header>
+    <div class="pick-grid" id="major-grid"></div>
   </section>
 
   <!-- Character stats -->
@@ -63,9 +74,9 @@
   <!-- Employer -->
   <section id="screen-employer" class="screen screen-pick" data-screen="employer" hidden>
     <header class="pick-header">
-      <button class="button ghost small" data-action="back-industry">Back</button>
-      <h2>Choose your first employer</h2>
-      <span class="step">3 / 3</span>
+      <button class="button ghost small" data-action="back-industry" id="employer-back">Back</button>
+      <h2 id="employer-heading">Choose your first employer</h2>
+      <span class="step" id="employer-step">3 / 3</span>
     </header>
     <div class="pick-grid employers" id="employer-grid"></div>
   </section>
@@ -150,8 +161,8 @@
       </div>
       <nav class="side-buttons" aria-label="Panels">
         <button class="side-button" id="partner-button" data-action="panel-partner" hidden><span class="side-icon heart2" aria-hidden="true"></span>Partner</button>
-        <button class="side-button" data-action="panel-org"><span class="side-icon org" aria-hidden="true"></span>Org tree</button>
-        <button class="side-button" data-action="panel-performance"><span class="side-icon star" aria-hidden="true"></span>Performance</button>
+        <button class="side-button" id="org-button" data-action="panel-org"><span class="side-icon org" aria-hidden="true"></span>Org tree</button>
+        <button class="side-button" id="performance-button" data-action="panel-performance"><span class="side-icon star" aria-hidden="true"></span>Performance</button>
         <button class="side-button" data-action="panel-career"><span class="side-icon book" aria-hidden="true"></span>Skills</button>
         <button class="side-button" data-action="panel-timeoff"><span class="side-icon sun" aria-hidden="true"></span>Time off</button>
         <div class="side-row">
@@ -164,7 +175,7 @@
     <footer class="controls" id="controls">
       <div class="control-tabs" role="tablist">
         <button class="control-tab active" data-tab="bandwidth">Bandwidth</button>
-        <button class="control-tab" data-tab="project">Project</button>
+        <button class="control-tab" data-tab="project" id="project-tab">Project</button>
         <button class="control-tab" data-tab="hours">Hours</button>
       </div>
       <section class="panel bandwidth" data-tab-panel="bandwidth">
@@ -180,7 +191,7 @@
         </div>
       </section>
       <section class="panel project" data-tab-panel="project">
-        <div class="panel-heading"><h3>Project selection</h3><span class="panel-figure" id="project-lock"></span></div>
+        <div class="panel-heading"><h3 id="project-heading">Project selection</h3><span class="panel-figure" id="project-lock"></span></div>
         <div class="project-tile" id="project-tile"></div>
         <div class="industry-meter" id="industry-meter"></div>
       </section>

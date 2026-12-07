@@ -109,8 +109,8 @@ test('school debt never makes a student homeless', () => {
 });
 
 test('the family pays its share; the rest is student debt carried into the career', () => {
-  const finish = (characterId) => {
-    const game = schoolGame({ characterId });
+  const finish = (characterId, seed) => {
+    const game = schoolGame({ characterId, seed });
     while (game.stage === 'school') playTerm(game, { hours: 8.5, shares: [0.55, 0, 0.25, 0.2] });
     return game;
   };
@@ -119,12 +119,15 @@ test('the family pays its share; the rest is student debt carried into the caree
   assert.equal(simon.familySupport, 1);
   assert.ok(joseph.familySupport < 0.35);
   for (const character of CHARACTERS) assert.ok(character.familySupport >= 0 && character.familySupport <= 1, character.id);
-  const paid = finish('simon');
-  const loaned = finish('joseph');
-  assert.equal(paid.studentLoan, 0);
-  assert.ok(loaned.studentLoan > 20000, `loan ${loaned.studentLoan}`);
-  assert.ok(loaned.savings < -20000, 'student debt is negative savings');
-  assert.ok(paid.savings > loaned.savings + 30000);
+  // Life cards (an inheritance, a windfall) can move one graduate's savings, so the debt gap must hold across seeds.
+  const seeds = Array.from({ length: 30 }, (_, index) => index + 1);
+  const misses = seeds.filter((seed) => {
+    const paid = finish('simon', seed);
+    const loaned = finish('joseph', seed);
+    assert.equal(paid.studentLoan, 0, `seed ${seed}: a fully family-paid student never borrows`);
+    return !(loaned.studentLoan > 20000 && loaned.savings < -20000 && paid.savings > loaned.savings + 30000);
+  });
+  assert.ok(misses.length <= 3, `student debt as negative savings, and the gap, missed on seeds ${misses.join(', ')}`);
 });
 
 test('the hand-off keeps the person: stats, savings, journal and the calendar', () => {

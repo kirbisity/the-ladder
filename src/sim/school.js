@@ -153,9 +153,11 @@ export function faculty(game) {
   return game.school.people.filter((person) => person.role !== 'classmate');
 }
 
-/** "Fall Semester, Year 1", for the HUD. */
+const DEGREE_YEAR_PREFIX = { undergrad: '', master: 'Master\'s ', phd: 'PhD ' };
+
+/** "Fall Semester, Year 1" (or "PhD Year 3" in grad school), for the HUD. */
 export function termLabel(game) {
-  return `${termOf(game).name}, Year ${yearOfStudy(game)}`;
+  return `${termOf(game).name}, ${DEGREE_YEAR_PREFIX[game.school.level] ?? ''}Year ${yearOfStudy(game)}`;
 }
 
 function degreeTerms(school) {
@@ -264,6 +266,8 @@ export function closeTerm(game, report) {
   report.school = true;
   report.term = term.name;
   report.yearOfStudy = yearOfStudy(game);
+  report.level = school.level;
+  report.summer = school.summer;
   const graded = termGraded(game);
   report.termGpa = graded ? gradeSemester(game) : null;
   report.gpa = school.gpa;
@@ -272,6 +276,8 @@ export function closeTerm(game, report) {
   updateDepartmentRelationships(game);
   clubSocial(game);
   payTerm(game, report);
+  report.papers = school.papers;
+  report.internships = school.internships;
   for (const person of school.people) person.age += 0.25;
   school.termsDone += 1;
 }
@@ -340,6 +346,7 @@ function checkStanding(game, report) {
     return;
   }
   if (school.semesters <= SCHOOL.warningOnlySemesters) {
+    report.warning = true;
     report.notes.push(`Academic warning: a GPA of ${school.gpa.toFixed(2)}. From next semester, under ${SCHOOL.probationGpa.toFixed(1)} is probation.`);
     return;
   }

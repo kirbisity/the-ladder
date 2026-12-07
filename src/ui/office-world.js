@@ -31,7 +31,7 @@ const YAW_SIGN = 1;
 
 const shade = (color, amount) => (amount >= 0 ? mixColor(color, '#ffffff', amount) : mixColor(color, '#000000', -amount));
 
-const GENRES = { startup: 'tech', growth: 'tech', established: 'tech', steady: 'tech', consulting: 'consulting', equity: 'equity', academia: 'academia', academiaNew: 'academia' };
+const GENRES = { startup: 'tech', growth: 'tech', established: 'tech', steady: 'tech', consulting: 'consulting', equity: 'equity', academia: 'academia', academiaNew: 'academia', campus: 'academia' };
 
 // ── Layout: rooms, walls, furniture, points of interest ────────────────
 

@@ -11,7 +11,7 @@ import { rememberAnswer, pickRemembered } from '../sim/autopilot.js';
 import { downloadShareDocument, showShareDocument } from './share.js';
 import { RATING_LABELS, totalBandwidth, effectiveHours, projectSpec, dailyCoreOutput, onBurnoutLeave } from '../sim/agent.js';
 import { agentsAtLevel, employedAgents } from '../sim/org.js';
-import { CHARACTERS, INDUSTRIES, TIME, BANDWIDTH, MOTIVATION, ORG, ERA } from '../config.js';
+import { CHARACTERS, INDUSTRIES, TIME, BANDWIDTH, MOTIVATION, ORG, ERA, TIER_MIX, SCHOOL } from '../config.js';
 import { createOffice, officeTier } from './office.js';
 import { officeThemeFor } from './office-themes.js';
 import { peerLook } from './figures.js';
@@ -28,7 +28,8 @@ import { socialEquilibrium, familyTarget, dateNight, breakUp, partnerIncome } fr
 import { createIntro } from './intro.js';
 import { createMusic } from './music.js';
 import { calendarYear } from '../sim/era.js';
-import { termLabel } from '../sim/school.js';
+import { termLabel, majorOf, offeredTiers, recordOf } from '../sim/school.js';
+import { majorCards, majorField, peoplePanel, gradesPanel, termReportPanel, schoolMeter, courseworkTile, schoolJourneyPanel } from './school-panels.js';
 import { createCutscenePlayer, END_SCENES, INTERIM_SCENES, JOURNAL_SCENES, endingSceneFor, sceneData } from './cutscenes.js';
 
 const SAVE_KEY = 'the-ladder-save';
@@ -49,6 +50,13 @@ const BUCKETS = [
   { name: 'Mentoring', color: 'var(--citizenship)', focus: 'citizenshipFocus', options: [['help', 'Help peers'], ['mentor', 'Mentor juniors']] },
   { name: 'Networking', color: 'var(--politics)', focus: 'politicsFocus', options: [['upward', 'Upward'], ['peers', 'Peers'], ['crossTeam', 'Cross-team']] },
   { name: 'Recovery', color: 'var(--recovery)' },
+];
+// At university the same four shares, named for a student's day.
+const SCHOOL_BUCKETS = [
+  { name: 'Study', color: 'var(--core)' },
+  { name: 'Research', color: 'var(--citizenship)' },
+  { name: 'Clubs/Social', color: 'var(--politics)' },
+  { name: 'Rest', color: 'var(--recovery)' },
 ];
 
 const $ = (selector) => document.querySelector(selector);
@@ -178,9 +186,9 @@ function sampleSceneData() {
   return { look: character.look, name: character.name, firstName: character.name.split(' ')[0], age: 62, born: 1990, died: 2052, title: 'Director', company: 'Stackwell', seed: 7, netWorth: 1e6 };
 }
 
-function startCareer(characterId, industryId, startTier = null, faceStyle = null, adjust = null, birthYear = ERA.defaultBirthYear, startStage = 'career') {
+function startCareer({ characterId, industryId, startTier = null, faceStyle = null, adjust = null, birthYear = ERA.defaultBirthYear, startStage = 'career', majorId = undefined }) {
   const seed = Math.floor(Math.random() * 1e9);
-  app.game = createGame({ seed, characterId, industryId, startTier, faceStyle, adjust, birthYear, startStage });
+  app.game = createGame({ seed, characterId, industryId, startTier, faceStyle, adjust, birthYear, startStage, majorId });
   app.paused = false;
   app.dayAccumulator = 0;
   app.readinessChimed = false;
@@ -198,6 +206,64 @@ function startCareer(characterId, industryId, startTier = null, faceStyle = null
 function enterGame() {
   showScreen('game');
   afterQuarterOpened();
+}
+
+/** School is over and the career has begun in the same game: the graduation intro, then the first quarter of work. */
+function playHandOff() {
+  app.pendingHandOff = false;
+  setAutopilot(false);
+  closeModal();
+  buildSliders();
+  showScreen('intro');
+  intro.play(app.game, () => enterGame());
+}
+
+/** A direct start's "Surprise me": one of the offered tiers, drawn by the industry's mix. */
+function drawOfferedTier(industryId, offered) {
+  const mix = TIER_MIX[industryId] ?? {};
+  let roll = Math.random() * offered.reduce((sum, tier) => sum + (mix[tier] ?? 1), 0);
+  return offered.find((tier) => (roll -= mix[tier] ?? 1) < 0) ?? offered[offered.length - 1];
+}
+
+/** The employer screen for a first job: the tiers this record is offered in a field. */
+function showEmployerScreen(industryId, offered, graduating) {
+  app.pick.industryId = industryId;
+  app.pick.offered = offered;
+  app.graduating = graduating;
+  $('#employer-grid').innerHTML = employerCards(industryId, offered);
+  $('#employer-back').hidden = graduating;
+  $('#employer-step').hidden = graduating;
+  $('#employer-heading').textContent = graduating ? `Your offers in ${INDUSTRIES[industryId].name}` : 'Choose your first employer';
+  showScreen('employer');
+}
+
+/** After the graduation card: a graduate headed to work picks among the offers before the last term runs. */
+function routeGraduation() {
+  const next = app.game.school?.next;
+  if (next?.path !== 'workforce') return false;
+  showEmployerScreen(next.industryId, offeredTiers(next.industryId, recordOf(app.game.school)), true);
+  return true;
+}
+
+function pickEmployer(tier) {
+  if (app.graduating) {
+    app.graduating = false;
+    app.game.school.next.startTier = tier;
+    enterGame();
+    return;
+  }
+  const { characterId, industryId, faceStyle, adjust, birthYear, offered } = app.pick;
+  startCareer({ characterId, industryId, startTier: tier ?? drawOfferedTier(industryId, offered), faceStyle, adjust, birthYear });
+}
+
+function startSchool() {
+  const { characterId, majorId, faceStyle, adjust, birthYear } = app.pick;
+  startCareer({ characterId, industryId: majorField(majorId), faceStyle, adjust, birthYear, startStage: 'school', majorId });
+}
+
+function renderProfile() {
+  $('#profile-body').innerHTML = characterProfile(app.pick.characterId, app.pick.faceStyle, app.pick.adjust ?? {}, app.pick.birthYear, app.pick.startStage);
+  $('#screen-profile .step').textContent = app.pick.startStage === 'school' ? '3 / 3' : '1 / 3';
 }
 
 // ── Modal ──────────────────────────────────────────────────────────────
@@ -314,6 +380,10 @@ function finishQuarter() {
     showGameOver();
     return;
   }
+  if (report.school) {
+    finishTerm(game, report);
+    return;
+  }
   if (app.autopilot) {
     // Autopilot only stops the quarter for what needs a new plan.
     if (report.lostJob || report.pipStarted) {
@@ -331,6 +401,66 @@ function finishQuarter() {
     return;
   }
   openModal('review', reviewPanel(game, report));
+}
+
+/** A term's end: the term report, unless autopilot or Auto runs on through a quiet one. */
+function finishTerm(game, report) {
+  app.pendingHandOff = game.stage === 'career';
+  const quiet = !report.probation && !report.expelled && !report.graduated && !report.warning;
+  if ((app.autopilot || app.auto) && quiet) {
+    toast(`${report.term}: ${report.termGpa !== null ? `term GPA ${report.termGpa.toFixed(2)}` : 'not graded'}${report.gpa !== null ? ` · cumulative ${report.gpa.toFixed(2)}` : ''}`);
+    afterQuarterOpened();
+    return;
+  }
+  if (app.autopilot && report.probation) setAutopilot(false, 'Autopilot off: academic probation.');
+  openModal('review', termReportPanel(game, report, app.pendingHandOff));
+}
+
+// ── Developer: skipping ahead through university ───────────────────────
+
+function degreeTermCount(game) {
+  return SCHOOL.degreeYears[game.school.level] * SCHOOL.terms.length;
+}
+
+function openSettings() {
+  const game = app.game;
+  const school = app.screen === 'game' && game?.stage === 'school' && !game.outcome ? { term: game.school.termsDone + 1, terms: degreeTermCount(game) } : null;
+  openModal('settings', settingsPanel(settings, audio.isEnabled(), END_SCENES, INTERIM_SCENES, school), true);
+}
+
+/** Play one term at once on the current plan, every card answered by its first choice. */
+function playTermQuickly(game) {
+  while (game.currentEvent) chooseEventOption(game, 0);
+  startRunning(game);
+  while (game.phase === 'running') {
+    if (game.currentEvent) chooseEventOption(game, 0);
+    else runDay(game);
+  }
+  return closeQuarter(game);
+}
+
+/** Developer: skip to the start of a term of this degree (0-based), stopping early if school ends. */
+function developerJump(target) {
+  const game = app.game;
+  if (game?.stage !== 'school') return;
+  closeModal();
+  const last = degreeTermCount(game) - 1;
+  const goal = Math.max(0, Math.min(last, Math.round(target) || 0));
+  while (game.stage === 'school' && !game.outcome && game.school.termsDone < goal) playTermQuickly(game);
+  app.journalSeen = game.journal.length;
+  app.paused = false;
+  writeSave();
+  if (game.outcome) {
+    showGameOver();
+    return;
+  }
+  if (game.stage === 'career') {
+    playHandOff();
+    return;
+  }
+  toast(`Jumped to ${termLabel(game)}.`);
+  updateHud(true);
+  afterQuarterOpened();
 }
 
 // ── Autopilot ──────────────────────────────────────────────────────────
@@ -438,7 +568,7 @@ function drawOffice(seconds) {
   const peers = game.org
     ? employedAgents(game.org).filter((agent) => agent !== player && agent.level === player.level && agent.teamId === player.teamId)
       .concat(employedAgents(game.org).filter((agent) => agent !== player && agent.level === player.level))
-    : [];
+    : (game.school?.people ?? []).filter((person) => person.role === 'classmate');
   const chosen = [...new Set(peers)].slice(0, 3);
   app.peerAgents = chosen;
   const unique = chosen.map((agent, index) => ({
@@ -447,13 +577,13 @@ function drawOffice(seconds) {
     posture: agent.burnout.active ? 'slumped' : 'upright',
   }));
   office.draw({
-    tier: officeTier(player.level, game.employment.employed),
+    tier: game.stage === 'school' ? 'open' : officeTier(player.level, game.employment.employed),
     hour: currentHour(),
     time: running ? app.visualTime * 1.2 : seconds * 0.2,
     player: { look: player.look, typingRate, posture: burned ? 'slumped' : 'upright' },
     peers: unique,
     industryId: game.industry.id,
-    themeId: officeThemeFor(game.industry.id, game.org?.tier ?? game.lastOrg?.tier),
+    themeId: officeThemeFor(game.industry.id, game.org?.tier ?? game.lastOrg?.tier, game.stage),
     productivity: Math.min(1, player.plan.shares[0] * 1.6),
     running,
   });
@@ -601,7 +731,7 @@ function updateHud(full) {
   const turnName = inSchool ? termLabel(game) : `Q${quarterOfYear}`;
   $('#clock-quarter').textContent = `${turnName} · ${calendarYear(game)}${game.sir ? ' · AI era' : ''}`;
   void year;
-  $('#clock-title').textContent = inSchool ? 'Student' : game.employment.employed ? titleOf(game, player.level) : 'Between jobs';
+  $('#clock-title').textContent = inSchool ? studentTitle(game) : game.employment.employed ? titleOf(game, player.level) : 'Between jobs';
   $('#day-fill').style.width = `${game.day / game.termDays * 100}%`;
   const runButton = $('#run-button');
   runButton.classList.toggle('pulse', game.phase === 'plan');
@@ -633,10 +763,24 @@ function updateHud(full) {
   updateArc();
   updateOpenness();
   if (full || game.phase === 'running') updateProject();
-  $('#industry-meter').innerHTML = industryMeter(game);
+  $('#industry-meter').innerHTML = inSchool ? schoolMeter(game) : industryMeter(game);
+  updateSideButtons(inSchool);
   const management = $('#management');
   management.hidden = player.level < ORG.managementFromLevel || !game.employment.employed;
   if (!management.hidden) $('#management-slider').value = Math.round(player.plan.managementStyle * 100);
+}
+
+function studentTitle(game) {
+  const level = game.school.level;
+  return level === 'undergrad' ? `${majorOf(game).name} student` : `${level === 'phd' ? 'PhD' : 'Master\'s'} student`;
+}
+
+/** At university the org tree is the people you know, and performance is grades. */
+function updateSideButtons(inSchool) {
+  $('#org-button').lastChild.textContent = inSchool ? 'People' : 'Org tree';
+  $('#performance-button').lastChild.textContent = inSchool ? 'Grades' : 'Performance';
+  $('#project-tab').textContent = inSchool ? 'Term' : 'Project';
+  $('#project-heading').textContent = inSchool ? 'This term' : 'Project selection';
 }
 
 function setBar(selector, value, name, weekDelta, suffix) {
@@ -679,7 +823,9 @@ function updateSocialBar(game) {
 
 function buildSliders() {
   const container = $('#sliders');
-  container.innerHTML = BUCKETS.map((bucket, index) => {
+  app.sliderStage = app.game?.stage ?? 'career';
+  const buckets = app.sliderStage === 'school' ? SCHOOL_BUCKETS : BUCKETS;
+  container.innerHTML = buckets.map((bucket, index) => {
     const focus = bucket.focus
       ? `<span class="focus">${bucket.options.map(([value, label]) => `<button data-focus="${bucket.focus}" data-value="${value}">${label}</button>`).join('')}</span>`
       : '';
@@ -705,6 +851,7 @@ function buildSliders() {
 }
 
 function updateSliders() {
+  if (app.sliderStage !== app.game.stage) buildSliders();
   const plan = app.game.player.plan;
   $$('#sliders .slider-row').forEach((row, index) => {
     const share = plan.shares[index];
@@ -788,7 +935,8 @@ function updateOpenness() {
   const note = plan.openness > 0.6 ? 'Recruiters call often; focus slips and you are first in line for cuts.'
     : plan.openness < 0.25 ? 'Heads-down and loyal: protected in layoffs, invisible to recruiters.'
       : 'Some doors open, most of your focus here.';
-  $('#open-note').textContent = app.game.employment.employed ? note : 'Searching: the more open, the faster an offer comes.';
+  const searching = app.game.stage === 'school' ? 'No recruiters call students: being open only costs focus here.' : 'Searching: the more open, the faster an offer comes.';
+  $('#open-note').textContent = app.game.employment.employed ? note : searching;
 }
 
 // ── Project tile ───────────────────────────────────────────────────────
@@ -797,6 +945,11 @@ function updateProject() {
   const game = app.game;
   const player = game.player;
   const tile = $('#project-tile');
+  if (game.stage === 'school') {
+    tile.innerHTML = courseworkTile(game);
+    $('#project-lock').textContent = '';
+    return;
+  }
   if (!game.employment.employed) {
     tile.innerHTML = '<span class="doc-icon"></span><div class="project-name">Job search</div><div class="project-tags"><span class="tag warn">No deadline</span></div>';
     $('#project-lock').textContent = '';
@@ -825,12 +978,14 @@ function handleAction(action, target) {
     case 'new-school':
     case 'new-career':
       closeModal();
-      app.pick = { characterId: null, industryId: null, startStage: action === 'new-school' ? 'school' : 'career' };
+      app.pick = { characterId: null, industryId: null, majorId: null, birthYear: app.pick.birthYear ?? ERA.defaultBirthYear, startStage: action === 'new-school' ? 'school' : 'career' };
       renderCharacterPick();
       showScreen('character');
       break;
     case 'pick-character':
-      if (app.pick.characterId) showScreen('industry');
+      if (!app.pick.characterId) break;
+      if (app.pick.startStage === 'school') startSchool();
+      else showScreen('industry');
       break;
     case 'continue': {
       const loaded = deserializeGame(readSave());
@@ -849,7 +1004,7 @@ function handleAction(action, target) {
     }
     case 'back-title': showScreen('title'); break;
     case 'back-character': showScreen('character'); break;
-    case 'back-roster': showScreen('character'); break;
+    case 'back-roster': showScreen(app.pick.startStage === 'school' ? 'major' : 'character'); break;
     case 'back-industry': showScreen('industry'); break;
     case 'help': openModal('help', helpPanel(0)); break;
     case 'close-modal':
@@ -873,18 +1028,20 @@ function handleAction(action, target) {
       break;
     }
     case 'panel-timeoff': openModal('timeoff', timeOffPanel(game)); break;
-    case 'panel-journey': openModal('journey', journeyPanel(game), true); break;
-    case 'settings': openModal('settings', settingsPanel(settings, audio.isEnabled(), END_SCENES, INTERIM_SCENES), true); break;
+    case 'panel-journey': openModal('journey', game.stage === 'school' ? schoolJourneyPanel(game, netWorth(game)) : journeyPanel(game), true); break;
+    case 'settings': openSettings(); break;
+    case 'dev-jump-term': developerJump(Number($('#dev-term').value) - 1); break;
+    case 'dev-graduation': developerJump(degreeTermCount(game) - 1); break;
     case 'toggle-music':
       settings.music = settings.music === false;
       music.setEnabled(settings.music);
       saveSettings();
-      openModal('settings', settingsPanel(settings, audio.isEnabled(), END_SCENES, INTERIM_SCENES), true);
+      openSettings();
       break;
     case 'toggle-cutscenes':
       settings.cutscenes = !settings.cutscenes;
       saveSettings();
-      openModal('settings', settingsPanel(settings, audio.isEnabled(), END_SCENES, INTERIM_SCENES), true);
+      openSettings();
       break;
     case 'skip-scene': cutscenes.skip(); break;
     case 'share-story':
@@ -900,8 +1057,11 @@ function handleAction(action, target) {
       app.speedIndex = (app.speedIndex + 1) % SPEEDS.length;
       updateHud(true);
       break;
-    case 'panel-org': openModal('org', orgPanel(game, app.orgTab, app.orgNode), true); break;
-    case 'panel-performance': openModal('performance', performancePanel(game)); break;
+    case 'panel-org':
+      if (game.stage === 'school') openModal('org', peoplePanel(game), true);
+      else openModal('org', orgPanel(game, app.orgTab, app.orgNode), true);
+      break;
+    case 'panel-performance': openModal('performance', game.stage === 'school' ? gradesPanel(game) : performancePanel(game)); break;
     case 'panel-vitals': openModal('vitals', vitalsPanel(game, app.vitalsTab), true); break;
     case 'panel-social': openModal('social', socialPanel(game), true); break;
     case 'panel-partner': openModal('partner', partnerPanel(game), true); break;
@@ -919,14 +1079,17 @@ function handleAction(action, target) {
     case 'panel-money': openModal('money', moneyPanel(game), true); break;
     case 'panel-career': openModal('career', careerPanel(game, app.careerTab), true); break;
     case 'pick-project': openModal('project', projectPanel(game)); break;
-    case 'review-continue': afterQuarterOpened(); break;
+    case 'review-continue':
+      if (app.pendingHandOff) playHandOff();
+      else afterQuarterOpened();
+      break;
     case 'sound': {
       if (audio.isEnabled()) audio.disable();
       else audio.enable();
       settings.sound = audio.isEnabled();
       saveSettings();
       $('#sound-button').textContent = audio.isEnabled() ? 'Sound on' : 'Sound off';
-      if (app.modal === 'settings') openModal('settings', settingsPanel(settings, audio.isEnabled(), END_SCENES, INTERIM_SCENES), true);
+      if (app.modal === 'settings') openSettings();
       if (game) audio.setState({ running: game.phase === 'running' && !app.paused, burnout: game.player.burnout.active, hours: game.player.plan.hours });
       break;
     }
@@ -937,9 +1100,10 @@ function handleAction(action, target) {
       showScreen('title');
       break;
     case 'same-again': {
-      const { character, industry } = game;
+      const { character, industry, schoolRecord } = game;
       closeModal();
-      startCareer(character.id, industry.id, game.startTier, game.player.look.faceStyle);
+      if (schoolRecord) startCareer({ characterId: character.id, industryId: majorField(schoolRecord.majorId), faceStyle: game.player.look.faceStyle, startStage: 'school', majorId: schoolRecord.majorId });
+      else startCareer({ characterId: character.id, industryId: industry.id, startTier: game.startTier, faceStyle: game.player.look.faceStyle });
       break;
     }
     case 'intro-next': intro.next(); break;
@@ -984,6 +1148,10 @@ function bindInput() {
       const result = chooseEventOption(app.game, picked);
       if (result) toast(result);
       playJournalScenes();
+      if (asked?.event.id === 'graduation' && routeGraduation()) {
+        closeModal();
+        return;
+      }
       afterQuarterOpened();
       return;
     }
@@ -992,14 +1160,26 @@ function bindInput() {
       app.pick.characterId = character.dataset.character;
       app.pick.faceStyle = null;
       app.pick.adjust = {};
-      $('#profile-body').innerHTML = characterProfile(app.pick.characterId, null, {}, app.pick.birthYear);
+      if (app.pick.startStage === 'school') {
+        $('#major-grid').innerHTML = majorCards(app.pick.majorId);
+        showScreen('major');
+        return;
+      }
+      renderProfile();
+      showScreen('profile');
+      return;
+    }
+    const major = event.target.closest('[data-major]');
+    if (major) {
+      app.pick.majorId = major.dataset.major;
+      renderProfile();
       showScreen('profile');
       return;
     }
     const faceStyle = event.target.closest('[data-face-style]');
     if (faceStyle) {
       app.pick.faceStyle = faceStyle.dataset.faceStyle;
-      $('#profile-body').innerHTML = characterProfile(app.pick.characterId, app.pick.faceStyle, app.pick.adjust ?? {}, app.pick.birthYear);
+      renderProfile();
       return;
     }
     const adjustButton = event.target.closest('[data-adjust]');
@@ -1008,25 +1188,22 @@ function bindInput() {
       const id = adjustButton.dataset.adjust;
       steps[id] = (steps[id] ?? 0) + Number(adjustButton.dataset.dir);
       if (validAdjustments(steps)) app.pick.adjust = steps;
-      $('#profile-body').innerHTML = characterProfile(app.pick.characterId, app.pick.faceStyle, app.pick.adjust ?? {}, app.pick.birthYear);
+      renderProfile();
       return;
     }
     if (event.target.closest('[data-adjust-reset]')) {
       app.pick.adjust = {};
-      $('#profile-body').innerHTML = characterProfile(app.pick.characterId, app.pick.faceStyle, {}, app.pick.birthYear);
+      renderProfile();
       return;
     }
     const industry = event.target.closest('[data-industry]');
     if (industry) {
-      app.pick.industryId = industry.dataset.industry;
-      $('#employer-grid').innerHTML = employerCards(app.pick.industryId);
-      showScreen('employer');
+      showEmployerScreen(industry.dataset.industry, offeredTiers(industry.dataset.industry), false);
       return;
     }
     const employer = event.target.closest('[data-employer]');
     if (employer) {
-      const tier = employer.dataset.employer === 'random' ? null : employer.dataset.employer;
-      startCareer(app.pick.characterId, app.pick.industryId, tier, app.pick.faceStyle, app.pick.adjust ?? null, app.pick.birthYear, app.pick.startStage ?? 'school');
+      pickEmployer(employer.dataset.employer === 'random' ? null : employer.dataset.employer);
       return;
     }
     const project = event.target.closest('[data-project]');
@@ -1107,7 +1284,7 @@ function bindInput() {
     event.target.style.setProperty('--fill', `${(app.pick.birthYear - ERA.birthYears[0]) / (ERA.birthYears[1] - ERA.birthYears[0]) * 100}%`);
     const picker = event.target.closest('.birth-year');
     const fresh = document.createElement('div');
-    fresh.innerHTML = characterProfile(app.pick.characterId, app.pick.faceStyle, app.pick.adjust ?? {}, app.pick.birthYear);
+    fresh.innerHTML = characterProfile(app.pick.characterId, app.pick.faceStyle, app.pick.adjust ?? {}, app.pick.birthYear, app.pick.startStage);
     const next = fresh.querySelector('.birth-year');
     picker.querySelector('label').innerHTML = next.querySelector('label').innerHTML;
   });
@@ -1197,8 +1374,8 @@ window.theLadder = {
   get office() { return office; },
   get cutscenes() { return cutscenes; },
   get settings() { return settings; },
-  start(characterId = 'simon', industryId = 'tech', startStage = 'career') {
-    startCareer(characterId, industryId, null, null, null, ERA.defaultBirthYear, startStage);
+  start(characterId = 'simon', industryId = 'tech', startStage = 'career', majorId = undefined) {
+    startCareer({ characterId, industryId, startStage, majorId });
     intro.skip();
   },
 };

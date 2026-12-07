@@ -535,6 +535,7 @@ export function holidayStatus(game) {
   const paidLeft = Math.max(0, HOLIDAY.ptoDaysPerYear - used);
   if (game.holiday.daysLeft > 0) return { allowed: false, reason: `On holiday: ${game.holiday.daysLeft} days left.`, paidLeft };
   if (game.fmla.daysLeft > 0) return { allowed: false, reason: 'You are already on FMLA leave.', paidLeft };
+  if (game.stage === 'school') return { allowed: true, reason: 'Between classes: a trip costs money, and the coursework waits for you.', paidLeft: 0 };
   if (!game.employment.employed) return { allowed: true, reason: 'Between jobs: a trip costs money and pauses the search a little.', paidLeft: 0 };
   return { allowed: true, reason: `${paidLeft} paid days left this year; anything past that is unpaid.`, paidLeft };
 }
@@ -556,7 +557,7 @@ export function takeHoliday(game, days) {
   game.savings -= cost;
   const weeksPastTwo = Math.max(0, days - 10) / 5;
   if (game.employment.employed) game.player.alignment -= HOLIDAY.alignmentCostPerWeekPastTwo * weeksPastTwo;
-  if (!game.employment.employed) game.flags.searchBoost = (game.flags.searchBoost ?? 0) - 0.02 * days / 5;
+  if (!game.employment.employed && game.stage !== 'school') game.flags.searchBoost = (game.flags.searchBoost ?? 0) - 0.02 * days / 5;
   record(game, 'holiday', { days });
   log(game, `You take ${days} days off.`);
   return `${days} days away${unpaid ? `, ${unpaid} of them unpaid` : ''}. Travel: ${formatMoney(cost)}. The laptop stays home.`;
@@ -574,6 +575,7 @@ export function fmlaStatus(game) {
   const fmla = game.fmla;
   if (fmla.daysLeft > 0) return { eligible: false, reason: `On leave: ${fmla.daysLeft} days left.`, daysLeft: fmla.daysLeft };
   if (game.holiday.daysLeft > 0) return { eligible: false, reason: 'You are on holiday.' };
+  if (game.stage === 'school') return { eligible: false, reason: 'FMLA protects a job. Students take a holiday instead.' };
   if (!game.employment.employed) return { eligible: false, reason: 'FMLA protects a job you have. You are between jobs.' };
   if (game.player.quartersEmployed < FMLA.eligibleAfterQuarters) {
     const quarters = FMLA.eligibleAfterQuarters - game.player.quartersEmployed;

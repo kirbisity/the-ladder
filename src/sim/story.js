@@ -63,8 +63,11 @@ export function careerSummary(game) {
 
   // Opening.
   const joined = first(journal, 'joined');
+  // A school start joins its first employer at the hand-off, years after the game began.
+  const startYear = game.startYear && joined ? game.startYear + Math.floor(joined.quarter / 4) : game.startYear;
+  const leaving = first(journal, 'expelled') ? 'left university without a degree' : pick(game, 1, ['walked off the graduation stage', 'left university', 'threw the cap and kept walking']);
   paragraphs.push(`${player.name}, ${game.character.mbti} and ${game.character.archetype.toLowerCase()}, `
-    + `${pick(game, 1, ['walked off the graduation stage', 'left university', 'threw the cap and kept walking'])}${game.startYear ? ` in ${game.startYear}` : ''} into ${industry.name.toLowerCase()}`
+    + `${leaving}${startYear ? ` in ${startYear}` : ''} into ${industry.name.toLowerCase()}`
     + `${joined ? `, starting as ${joined.title} at ${joined.company}` : ''}.`);
 
   // The climb.

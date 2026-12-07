@@ -55,6 +55,34 @@
 
     await settle(frame);
     check(frame, 'title');
+    // University: the major picker, the campus, the people map, grades and a term report.
+    click('[data-action="new-school"]');
+    click('[data-character="jennifer"]');
+    await settle(frame);
+    check(frame, 'major pick');
+    click('[data-major="physics"]');
+    await settle(frame);
+    check(frame, 'character profile (university)');
+    click('[data-action="pick-character"]');
+    await settle(frame);
+    check(frame, 'university · plan');
+    for (const [action, label] of [['panel-org', 'people'], ['panel-performance', 'grades'], ['panel-timeoff', 'time off (university)']]) {
+      click(`[data-action="${action}"]`);
+      await settle(frame);
+      check(frame, label);
+      click('#modal-card [data-action="close-modal"]');
+    }
+    click('[data-action="menu"]');
+    click('#modal-card [data-action="settings"]');
+    doc.querySelector('details.developer').open = true;
+    await settle(frame);
+    check(frame, 'settings with the university jump');
+    click('#modal-card [data-action="close-modal"]');
+    click('#run-button');
+    win.theLadder.advanceDays(60);
+    while (win.theLadder.app.modal === 'event') click('[data-choice]');
+    await settle(frame);
+    check(frame, 'term report');
     click('[data-action="new-career"]');
     await settle(frame);
     check(frame, 'character pick');

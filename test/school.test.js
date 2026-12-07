@@ -127,6 +127,7 @@ test('the family pays its share; the rest is student debt carried into the caree
     assert.equal(paid.studentLoan, 0, `seed ${seed}: a fully family-paid student never borrows`);
     return !(loaned.studentLoan > 20000 && loaned.savings < -20000 && paid.savings > loaned.savings + 30000);
   });
+  // Up to a tenth of seeds may miss: an inheritance or a windfall card can lift one loan graduate's savings past the line.
   assert.ok(misses.length <= 3, `student debt as negative savings, and the gap, missed on seeds ${misses.join(', ')}`);
 });
 
@@ -194,9 +195,15 @@ function runDayFor(game) {
 }
 
 test('bots play the school stage and on through the career', () => {
-  const summary = playCareer({ seed: 9, characterId: 'eve', industryId: 'tech', policyName: 'adaptive', startStage: 'school' });
-  assert.notEqual(summary.outcome, 'unfinished');
-  assert.ok(summary.age > TIME.startAge);
+  // Over ten seeds, not one: every career finishes, and on average runs well past the start of work.
+  const seeds = 10;
+  let ages = 0;
+  for (let seed = 1; seed <= seeds; seed += 1) {
+    const summary = playCareer({ seed, characterId: 'eve', industryId: 'tech', policyName: 'adaptive', startStage: 'school' });
+    assert.notEqual(summary.outcome, 'unfinished', `seed ${seed}`);
+    ages += summary.age / seeds;
+  }
+  assert.ok(ages > TIME.startAge + 10, `mean age at the end ${ages.toFixed(1)}`);
   const game = schoolGame();
   const report = playQuarter(game, POLICIES.balanced);
   assert.ok(report);

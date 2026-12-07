@@ -29,6 +29,11 @@ export function reserveAgentIds(highestId) {
   nextAgentId = Math.max(nextAgentId, highestId + 1);
 }
 
+/** Tests only: start the id counter again, as a fresh page load would. */
+export function resetAgentIdsForTest(next = 1) {
+  nextAgentId = next;
+}
+
 export function clamp(value, low, high) {
   return Math.min(high, Math.max(low, value));
 }
@@ -302,7 +307,8 @@ export function motivationTarget(agent, context, terms = null) {
   addTerm(terms, 'Recent events', context.moodModifier ?? 0);
   const weekendDrain = plan.weekends ? WEEKEND.motivationCost * (traits.exhaustionResistance ?? 1) : 0;
   addTerm(terms, 'Working weekends', -weekendDrain);
-  const fit = (fieldFit(agent, context) - 1) * MOTIVATION.fieldFitWeight;
+  // A student feels suited (or not) to the major as to its field (context.fitIndustry); output is unaffected.
+  const fit = ((context.fitIndustry ? agent.traits.industryFit?.[context.fitIndustry] ?? 1 : fieldFit(agent, context)) - 1) * MOTIVATION.fieldFitWeight;
   addTerm(terms, 'Suited to this field', context.employed ? fit : 0);
   addTerm(terms, 'Burnout', -burnoutDrag);
   const life = context.lifeTerms ?? [];

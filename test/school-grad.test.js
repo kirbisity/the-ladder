@@ -262,14 +262,17 @@ test('after the first offer, nothing in the career reads GPA', () => {
     const game = deserializeGame(serializeGame(base));
     game.school.gpa = gpa;
     game.school.gradePoints = gpa * game.school.semesters;
-    graduate(game, 'workforce', { industryId: 'tech', startTier: 'stable' });
+    // The lowest tier is on offer to any graduate, so both take the same first job.
+    graduate(game, 'workforce', { industryId: 'tech', startTier: lowestTier('tech') });
     return game;
   });
   assert.notEqual(careers[0].schoolRecord.gpa, careers[1].schoolRecord.gpa);
+  assert.equal(careers[0].org.tier, careers[1].org.tier, 'the same first employer');
+  // The records keep their different GPAs: a career that read either would part here.
   for (const game of careers) {
-    game.schoolRecord.gpa = null;
     for (let quarter = 0; quarter < 16 && !game.outcome; quarter += 1) playQuarter(game, POLICIES.balanced);
   }
+  assert.notEqual(careers[0].schoolRecord.gpa, careers[1].schoolRecord.gpa);
   const [low, high] = careers;
   assert.equal(low.player.level, high.player.level);
   assert.equal(low.player.salary, high.player.salary);

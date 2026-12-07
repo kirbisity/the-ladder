@@ -187,7 +187,8 @@ test('each summer choice changes the plan, the money and the outcome', () => {
   const semesters = courses.school.semesters;
   openCard(courses, 'summerChoice');
   chooseLabel(courses, 'Take summer courses');
-  assert.ok(courses.savings <= before - SCHOOL.summer.coursesCost);
+  // The family pays its share of summer courses, as of the rest of school (Joseph pays the rest).
+  assert.ok(courses.savings <= before - SCHOOL.summer.coursesCost * (1 - courses.character.familySupport));
   const graded = (finishQuarterDays(courses), closeQuarter(courses));
   assert.equal(typeof graded.termGpa, 'number', 'summer courses are graded');
   assert.equal(courses.school.semesters, semesters + 1);
@@ -304,17 +305,26 @@ test('clubs are joined by a card, and club time builds classmates and the circle
   chooseEventOption(game, 0);
   assert.equal(game.school.clubs.length, 1);
   const social = { hours: 8.5, shares: [0.45, 0, 0.35, 0.2] };
-  const member = schoolGame({ seed: 8 });
-  const loner = schoolGame({ seed: 8 });
-  joinClub(member, SCHOOL.clubs[0].id);
-  joinClub(member, SCHOOL.clubs[1].id);
-  for (let term = 0; term < 4; term += 1) {
-    playTerm(member, social);
-    playTerm(loner, social);
-  }
   const classmates = (game) => game.school.people.filter((person) => person.role === 'classmate').reduce((sum, person) => sum + person.relationship, 0);
-  assert.ok(classmates(member) > classmates(loner), 'club members know their classmates better');
-  assert.ok(member.social > loner.social, 'and have a wider circle');
+  // Cards differ by seed, so the means over ten twin pairs carry the comparison, not one draw.
+  const seeds = 10;
+  const totals = { memberClassmates: 0, lonerClassmates: 0, memberSocial: 0, lonerSocial: 0 };
+  for (let seed = 1; seed <= seeds; seed += 1) {
+    const member = schoolGame({ seed });
+    const loner = schoolGame({ seed });
+    joinClub(member, SCHOOL.clubs[0].id);
+    joinClub(member, SCHOOL.clubs[1].id);
+    for (let term = 0; term < 4; term += 1) {
+      playTerm(member, social);
+      playTerm(loner, social);
+    }
+    totals.memberClassmates += classmates(member) / seeds;
+    totals.lonerClassmates += classmates(loner) / seeds;
+    totals.memberSocial += member.social / seeds;
+    totals.lonerSocial += loner.social / seeds;
+  }
+  assert.ok(totals.memberClassmates > totals.lonerClassmates, `club members know their classmates better: ${totals.memberClassmates.toFixed(0)} vs ${totals.lonerClassmates.toFixed(0)}`);
+  assert.ok(totals.memberSocial > totals.lonerSocial, `and have a wider circle: ${totals.memberSocial.toFixed(1)} vs ${totals.lonerSocial.toFixed(1)}`);
 });
 
 test('probation, then expulsion, which hands off to the career as a dropout at the lowest tier', () => {
@@ -390,7 +400,7 @@ test('majors: a handful, each with small modifiers and a field fit; the default 
   const plain = createGame({ seed: 5, characterId: 'joseph', startStage: 'school', majorId: 'english' });
   const physics = createGame({ seed: 5, characterId: 'joseph', startStage: 'school', majorId: 'physics' });
   assert.equal(physics.school.majorId, 'physics');
-  assert.equal(physics.player.iq, plain.player.iq + SCHOOL.majors.physics.modifiers.iq);
+  assert.equal(physics.player.skill, plain.player.skill + SCHOOL.majors.physics.modifiers.skill, 'a major moves skill, never IQ (see school-fixes.test.js)');
   const advisor = physics.school.people.find((person) => person.role === 'advisor');
   assert.ok(SCHOOL.majors.physics.labs.includes(advisor.area), 'the advisor works in the major');
 });

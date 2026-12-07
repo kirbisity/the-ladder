@@ -107,7 +107,8 @@ export function drawEvent(game, random) {
 
 /** At university a term opens with a school card, never a work or job-hunt one. */
 function drawSchoolEvent(game, random, eligible) {
-  const school = eligible.filter((event) => event.scope === 'school');
+  // A card the term already opens with (the summer choice, the quals) is not drawn twice.
+  const school = eligible.filter((event) => event.scope === 'school' && !game.eventQueue.some((entry) => entry.event.id === event.id));
   const fresh = school.filter((entry) => rested(game, entry));
   const drawn = random.weighted(fresh.length ? fresh : school, (entry) => (entry.weight ? entry.weight(game) : 1));
   return drawn ? markDrawn(game, drawn) : null;

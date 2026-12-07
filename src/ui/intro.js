@@ -58,6 +58,8 @@ export function createIntro(canvas, lineElement) {
     const record = game.schoolRecord;
     if (record?.expelled) return `${year}. ${name} leaves campus without a degree, with ${moneyLine(game.savings)} and something to prove.`;
     const diploma = { master: 'a master\'s degree', phd: 'a doctorate' }[record?.level] ?? 'a diploma';
+    if (record?.dismissed) return `${year}. ${name} leaves grad school early, with ${diploma} from before it, ${moneyLine(game.savings)}, and a record to explain.`;
+    if (game.journal?.some((entry) => entry.kind === 'masteredOut')) return `${year}. ${name} leaves the PhD with ${diploma}, ${moneyLine(game.savings)}, and a plan B.`;
     return `Class of ${year}. ${name} crosses the stage with ${diploma}, ${moneyLine(game.savings)}, and a plan.`;
   }
 

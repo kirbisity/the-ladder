@@ -8,7 +8,7 @@ import { majorOf, advisorOf, clubName, termOf, termLabel } from '../sim/school.j
 import { peerLook } from './figures.js';
 import { portrait, escapeHtml, head, figure } from './panels.js';
 
-const STAT_NAMES = { skill: 'Skill', pol: 'Political skill', iq: 'IQ', health: 'Health', motivation: 'Motivation' };
+const STAT_NAMES = { skill: 'Skill', social: 'Social circle' };
 const LEVEL_NAMES = { undergrad: 'Undergraduate', master: 'Master\'s', phd: 'PhD' };
 const MAJOR_BLURBS = {
   computerScience: 'Problem sets at 2 AM and a hackathon every month. Tech recruiters read this degree first.',

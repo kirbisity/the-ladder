@@ -172,6 +172,11 @@ const STUDENT_PLAN = { hours: 8.5, shares: [0.55, 0.1, 0.2, 0.15], openness: 0.3
 const STUDENT_BURNOUT_PLAN = { hours: 7.5, shares: [0.35, 0.05, 0.1, 0.5], openness: 0.3 };
 // Grades near the probation line: a steady student cuts the social time and studies.
 const STUDENT_CATCH_UP_PLAN = { hours: 9.5, shares: [0.75, 0, 0.1, 0.15], openness: 0.3 };
+// A student set on academia: a quarter of the day on research once in a lab (before that it is more study).
+const STUDENT_RESEARCH_PLAN = { hours: 8.5, shares: [0.45, 0.25, 0.15, 0.15], openness: 0.3 };
+
+/** Whether this student means to stay in academia: they picked it at the start. */
+const academiaMinded = (game) => game.industry.id === 'academia';
 
 function studentPlan(game, policy) {
   if (game.player.burnout.active) return STUDENT_BURNOUT_PLAN;
@@ -179,7 +184,23 @@ function studentPlan(game, policy) {
   if (summer) return summer;
   if (policy.schoolPlan) return policy.schoolPlan;
   if (gradesSlipping(game)) return STUDENT_CATCH_UP_PLAN;
-  return inGradSchool(game) ? { ...gradPlan(game), openness: 0.3 } : STUDENT_PLAN;
+  if (inGradSchool(game)) return { ...gradPlan(game), openness: 0.3 };
+  return academiaMinded(game) ? STUDENT_RESEARCH_PLAN : STUDENT_PLAN;
+}
+
+// The cards an academia-minded student answers the research way: write to
+// the professor, apply to programs, write the thesis, present honestly, go to
+// the conference.
+const RESEARCH_ANSWERS = { coldEmail: 'ambitious', gradApplications: 'ambitious', seniorThesis: 'ambitious', labMeeting: 'kind', conference: 'ambitious' };
+
+function researchDecision(game, id, choices) {
+  if (id === 'summerChoice') {
+    const research = choices.findIndex((choice) => /research/i.test(choice.label));
+    return research >= 0 ? research : null;
+  }
+  const tag = RESEARCH_ANSWERS[id];
+  const index = tag ? choices.findIndex((choice) => choice.tag === tag) : -1;
+  return index >= 0 ? index : null;
 }
 
 /**
@@ -191,6 +212,7 @@ function studentPlan(game, policy) {
 function schoolDecision(game, choices) {
   const id = game.currentEvent?.event.id;
   if (id === 'expelled') return 0;
+  if (game.stage === 'school' && academiaMinded(game) && id !== 'graduation') return researchDecision(game, id, choices);
   if (id !== 'graduation') return null;
   if (game.industry.id !== 'academia') return 0;
   const academic = choices.findIndex((choice) => choice.path === 'academia' || choice.level === 'phd');

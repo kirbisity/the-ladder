@@ -10,8 +10,8 @@ import { spend, scaleQuarter, bumpRelationship, setPlan, formatMoney, clamp, rec
 import { bumpSocial } from '../family.js';
 import {
   termOf, yearOfStudy, yearWeight, majorOf, majorFits, faculty, coldEmailChance, internshipChance, internshipOpen,
-  startInternship, joinLab, joinClub, clubName, inGradSchool, advisorOf, admissionChance, qualsChance,
-  workforceFields, defaultField, chooseNextStep, restartInField, lowestTier,
+  startInternship, joinLab, joinClub, clubName, inGradSchool, advisorOf, admissionChance, qualsChance, sitQualifyingExam, familyShare, earn,
+  workforceFields, defaultField, chooseNextStep, settleFirstJob, lowestTier,
 } from '../school.js';
 
 const termIs = (game, id) => termOf(game).id === id;
@@ -23,6 +23,9 @@ const surname = (person) => person.name.split(' ').slice(-1)[0];
 const professorName = (person) => `Professor ${surname(person)}`;
 const firstName = (person) => person.name.split(' ')[0];
 const areaName = (area) => SCHOOL.labAreas[area]?.name ?? 'their field';
+const percent = (chance) => `${Math.round(chance * 100)}%`;
+/** "A Physics degree", "An Economics degree". */
+const withArticle = (word) => `${/^[AEIOU]/i.test(word) ? 'An' : 'A'} ${word}`;
 
 /** A card weight that is zero outside school, or outside the degrees named. */
 const atLevels = (levels) => (weigh) => (game) => (game.school && levels.includes(game.school.level) ? weigh(game) : 0);
@@ -52,21 +55,24 @@ function summerJob(game, why) {
   return `${why} You spend the summer at a frozen-yogurt counter for ${formatMoney(SCHOOL.summer.jobPay)}. You learn a lot about people.`;
 }
 
-const summerCourses = {
-  label: `Take summer courses (${formatMoney(SCHOOL.summer.coursesCost)})`, tag: 'safe', apply: (game) => {
-    spend(game, SCHOOL.summer.coursesCost);
-    setSummer(game, 'courses');
+/** What summer courses cost the student: the family pays its share, as for the rest of school. */
+const coursesCost = (game) => SCHOOL.summer.coursesCost * (1 - familyShare(game));
+
+const summerCourses = (game) => ({
+  label: coursesCost(game) > 0 ? `Take summer courses (${formatMoney(coursesCost(game))})` : 'Take summer courses (your family pays)', tag: 'safe', apply: (innerGame) => {
+    spend(innerGame, coursesCost(innerGame));
+    setSummer(innerGame, 'courses');
     return 'Two classes in eight weeks, in a half-empty lecture hall with the air conditioning on full.';
   },
-};
+});
 
 const summerInternship = {
   label: 'Apply for internships', tag: 'ambitious', available: internshipOpen, apply: (game, data, random) => {
     const chance = internshipChance(game);
-    if (!random.chance(chance)) return summerJob(game, `Forty applications, three phone screens, no offer. (${Math.round(chance * 100)}% chance.)`);
+    if (!random.chance(chance)) return summerJob(game, `Forty applications, three phone screens, no offer. (${percent(chance)} chance.)`);
     startInternship(game);
     setSummer(game, 'internship');
-    return `An offer: a paid summer internship, ${formatMoney(SCHOOL.internshipPayPerTerm)} after tax, and a badge with your photo on it. (${Math.round(chance * 100)}% chance.)`;
+    return `An offer: a paid summer internship, ${formatMoney(SCHOOL.internshipPayPerTerm)} after tax, and a badge with your photo on it. (${percent(chance)} chance.)`;
   },
 };
 
@@ -81,10 +87,10 @@ const summerResearch = (game, tag) => ({
     }
     const professor = likelyProfessor(innerGame, random);
     const chance = clamp(coldEmailChance(innerGame, professor) + SCHOOL.summer.programBonus, 0, SCHOOL.coldEmail.cap);
-    if (!random.chance(chance)) return summerJob(innerGame, `The program takes twelve students from four hundred. You are not one of them. (${Math.round(chance * 100)}% chance.)`);
+    if (!random.chance(chance)) return summerJob(innerGame, `The program takes twelve students from four hundred. You are not one of them. (${percent(chance)} chance.)`);
     joinLab(innerGame, professor);
     setSummer(innerGame, 'research');
-    return `${professorName(professor)} takes you for the summer in ${areaName(professor.area)}. Your project: ${innerGame.school.lab.project}. (${Math.round(chance * 100)}% chance.)`;
+    return `${professorName(professor)} takes you for the summer in ${areaName(professor.area)}. Your project: ${innerGame.school.lab.project}. (${percent(chance)} chance.)`;
   },
 });
 
@@ -106,13 +112,12 @@ const SUMMER_CHOICE = {
   // A PhD student's summer is the lab's by default; everyone else's starts with courses.
   choices: (game) => (game.school.level === 'phd'
     ? [summerResearch(game, 'safe'), summerInternship, summerBreak]
-    : [summerCourses, summerInternship, summerResearch(game, 'bold'), summerBreak]),
+    : [summerCourses(game), summerInternship, summerResearch(game, 'bold'), summerBreak]),
 };
 
 const DEGREE_NAMES = { undergrad: 'bachelor\'s degree', master: 'master\'s', phd: 'PhD' };
 const fieldName = (id) => INDUSTRIES[id].name;
 const COMPANY_TIER_NAMES = Object.fromEntries(Object.entries(COMPANY_TIERS).map(([id, tier]) => [id, tier.name]));
-const percent = (chance) => `${Math.round(chance * 100)}%`;
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** The workforce fields, the default one first. */
@@ -160,8 +165,9 @@ function graduationText(game) {
   const school = game.school;
   const record = `a cumulative GPA of ${school.gpa?.toFixed(2) ?? 'no grades'}, ${plural(school.papers, 'paper')} and ${plural(school.internships, 'internship')}`;
   if (school.level === 'phd') return `Dr. ${surname(game.player)}. Five years, ${record}, and a thesis nobody outside your committee will read. Your advisor shakes your hand and means it. What now?`;
-  if (school.level === 'master') return `A master's in ${majorOf(game).name}: two fast years, ${record}. A smaller ceremony, a bigger loan. Time to work.`;
-  return `Caps in the air. A ${majorOf(game).name} degree, ${record}. Your family is in the third row with a sign. What comes next?`;
+  const thesis = school.thesis ? ' Your thesis earned honours.' : '';
+  if (school.level === 'master') return `A master's in ${majorOf(game).name}: two fast years, ${record}.${thesis} A smaller ceremony, a bigger loan. Time to work.`;
+  return `Caps in the air. ${withArticle(majorOf(game).name)} degree, ${record}.${thesis} Your family is in the third row with a sign. What comes next?`;
 }
 
 /**
@@ -195,7 +201,7 @@ const EXPELLED = {
     label: index === 0 ? `Take the job in ${fieldName(industryId)}` : `Look for work in ${fieldName(industryId)} instead`,
     tag: index === 0 ? 'safe' : 'bold',
     apply: (innerGame) => {
-      restartInField(innerGame, industryId);
+      settleFirstJob(innerGame, industryId);
       return index === 0 ? 'You take it. Everyone starts somewhere.' : `A few weeks of applications, and a ${lowestTier(industryId) === 'startup' ? 'startup' : 'steady firm'} in ${fieldName(industryId).toLowerCase()} says yes.`;
     },
   })),
@@ -222,6 +228,13 @@ const PROBATION_MEETING = {
     { label: 'Promise to try harder', tag: 'rest', apply: () => 'You say the words. She writes something down.' },
   ],
 };
+
+/** A competition is won on skill and raw ability, against a field of other strong students. */
+function competitionChance(game) {
+  const dials = SCHOOL.competition;
+  const chance = dials.base + (game.player.skill - dials.referenceSkill) * dials.perSkillPoint + (game.player.iq - dials.referenceIq) * dials.perIqPoint;
+  return clamp(chance, dials.floor, dials.cap);
+}
 
 const OPENING = [
   {
@@ -370,14 +383,13 @@ const OPENING = [
   {
     id: 'campusJob',
     title: 'A campus job',
-    weight: inUndergrad((game) => (semester(game) ? 0.8 + (1 - (game.character.familySupport ?? 1)) : 0)),
-    text: 'The library wants a desk assistant, ten hours a week, $15 an hour. You could do readings at the desk, in theory.',
+    weight: inUndergrad((game) => (semester(game) ? SCHOOL.campusJobWeight.base + SCHOOL.campusJobWeight.perLoanShare * (1 - familyShare(game)) : 0)),
+    text: `The library wants a desk assistant, ten hours a week, $15 an hour. You could do readings at the desk, in theory.`,
     choices: [
       { label: 'Take it', tag: 'safe', apply: (game) => {
-        game.savings += 1500;
-        game.lifetimeEarnings += 1500;
+        earn(game, SCHOOL.campusJobPay);
         scaleQuarter(game, 0.96);
-        return `${formatMoney(1500)} this term. You do some readings. Mostly you stamp things.`;
+        return `${formatMoney(SCHOOL.campusJobPay)} this term. You do some readings. Mostly you stamp things.`;
       } },
       { label: 'Keep the hours for study', tag: 'ambitious', apply: () => 'You pass. The library gets someone else.' },
     ],
@@ -452,10 +464,10 @@ const OPENING = [
         if (random.chance(chance)) {
           joinLab(innerGame, professor);
           bumpRelationship(professor, 8, innerGame);
-          return `A reply in an hour: "Come by Tuesday." You are in the lab. Your project: ${innerGame.school.lab.project}. (${Math.round(chance * 100)}% chance.)`;
+          return `A reply in an hour: "Come by Tuesday." You are in the lab. Your project: ${innerGame.school.lab.project}. (${percent(chance)} chance.)`;
         }
         innerGame.player.motivation -= 2;
-        return `No reply. A follow-up, no reply. It was never personal. (${Math.round(chance * 100)}% chance.)`;
+        return `No reply. A follow-up, no reply. It was never personal. (${percent(chance)} chance.)`;
       } },
       { label: 'Wait until you have taken their class', tag: 'safe', apply: (innerGame) => {
         bumpRelationship(personById(innerGame, data.professorId), 3, innerGame);
@@ -468,11 +480,10 @@ const OPENING = [
     title: 'Grading for money',
     weight: inSchool((game) => (semester(game) && yearOfStudy(game) >= 2 && gpaOf(game) >= 3.3 ? 0.8 : 0)),
     onDraw: (game, random) => ({ professorId: random.pick(faculty(game)).id }),
-    text: (game, data) => `${professorName(personById(game, data.professorId))} needs ${inGradSchool(game) ? 'a teaching assistant' : 'an undergraduate grader'} for the intro course: $2,000 a term and a stack of a hundred problem sets a week.`,
+    text: (game, data) => `${professorName(personById(game, data.professorId))} needs ${inGradSchool(game) ? 'a teaching assistant' : 'an undergraduate grader'} for the intro course: ${formatMoney(SCHOOL.graderPay)} a term and a stack of a hundred problem sets a week.`,
     choices: (game, data) => [
       { label: 'Take it', tag: 'ambitious', apply: (innerGame) => {
-        innerGame.savings += 2000;
-        innerGame.lifetimeEarnings += 2000;
+        earn(innerGame, SCHOOL.graderPay);
         bumpRelationship(personById(innerGame, data.professorId), 12, innerGame);
         scaleQuarter(innerGame, 0.96);
         innerGame.player.skill = clamp(innerGame.player.skill + 1, 0, 100);
@@ -511,7 +522,7 @@ const OPENING = [
     choices: [
       { label: 'Enter and go all in', tag: 'ambitious', apply: (game, data, random) => {
         game.player.health -= 3;
-        const chance = clamp(0.15 + (game.player.skill - 10) / 60 + (game.player.iq - 120) / 200, 0.05, 0.6);
+        const chance = competitionChance(game);
         if (random.chance(chance)) {
           game.school.internshipBoost += SCHOOL.internship.fairBoost;
           game.player.motivation += 8;
@@ -864,8 +875,9 @@ const GRAD = [
   {
     id: 'qualifyingExam',
     title: 'The qualifying exam',
-    weight: inGrad((game) => (game.school.level === 'phd' && !game.school.qualsPassed && semester(game) ? yearWeight(game, 'quals') : 0)),
-    text: 'Three hours at a whiteboard in front of four professors, on anything in the field. Pass, and you are a PhD candidate. Fail, and you sit it again next term.',
+    // Drawn by year like any card, and opening every semester from year two until passed (openingSchoolCard).
+    weight: inGrad((game) => (game.school.level === 'phd' && !game.school.qualsPassed && !game.school.masteredOut && semester(game) ? yearWeight(game, 'quals') : 0)),
+    text: (game) => `Three hours at a whiteboard in front of four professors, on anything in the field. Pass, and you are a PhD candidate. ${game.school.qualsFailed ? 'This is your second and last attempt: fail again, and you leave with a master\'s.' : 'Fail, and you have one more try next term.'}`,
     choices: (game) => [
       { label: `Study for months (${percent(qualsChance(game, true))} chance)`, tag: 'safe', apply: (innerGame, data, random) => {
         innerGame.player.health -= 2;
@@ -942,13 +954,12 @@ const GRAD = [
 
 function sitQuals(game, random, studied) {
   const chance = qualsChance(game, studied);
-  if (random.chance(chance)) {
-    game.school.qualsPassed = true;
+  if (sitQualifyingExam(game, random, studied)) {
     game.player.motivation += 8;
-    record(game, 'qualsPassed', {});
     return `"Congratulations, candidate." You are allowed to stop pretending to know everything. (${percent(chance)} chance.)`;
   }
   game.player.motivation -= 6;
+  if (game.school.masteredOut) return `A second fail. The committee offers what it offers everyone: finish the year, and leave with a master's. (${percent(chance)} chance.)`;
   return `They are kind about it. You sit it again next term. (${percent(chance)} chance.)`;
 }
 

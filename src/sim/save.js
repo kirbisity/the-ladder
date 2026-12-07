@@ -3,7 +3,7 @@
 // (kept by id and rebuilt from the deck).
 
 import { industryForEra } from './era.js';
-import { INDUSTRIES, CHARACTERS, SOCIAL, ERA } from '../config.js';
+import { INDUSTRIES, CHARACTERS, SOCIAL, ERA, TIME } from '../config.js';
 import { createRandom } from './random.js';
 import { reserveAgentIds } from './agent.js';
 import { eventById, offerEvent } from './events.js';
@@ -14,6 +14,28 @@ import { tieredIndustry } from './org.js';
 // renamed roster, holidays and FIRE; 4 company tiers and career tracks;
 // 5 aging (the vitals log) and event cooldowns; 6 the university stage.
 export const SAVE_VERSION = 6;
+
+/**
+ * Bring an older save up to this version, or return null when it cannot be.
+ * A version 5 save is always a career (school came with 6): it gains the
+ * stage fields with a career's values.
+ */
+function migrate(plain) {
+  if (plain.version === SAVE_VERSION) return plain;
+  if (plain.version !== 5) return null;
+  return {
+    ...plain,
+    version: SAVE_VERSION,
+    stage: 'career',
+    startStage: 'career',
+    stageQuarter: plain.stageQuarter ?? plain.quarterIndex ?? 0,
+    termDays: TIME.daysPerQuarter,
+    school: null,
+    schoolRecord: null,
+    worldSir: null,
+    studentLoan: 0,
+  };
+}
 
 function eventToData(entry) {
   return entry ? { id: entry.event.id, data: entry.data } : null;
@@ -56,7 +78,8 @@ export function deserializeGame(text) {
     console.warn('The Ladder: could not read the save', error);
     return null;
   }
-  if (!plain || plain.version !== SAVE_VERSION) return null;
+  plain = plain && migrate(plain);
+  if (!plain) return null;
   const random = createRandom(plain.seed);
   random.setState(plain.randomState);
   // Salaries are scaled to the birth year, as when the career began (see era.js).

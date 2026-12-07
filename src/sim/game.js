@@ -22,10 +22,11 @@ import { record } from './story.js';
 import { validAdjustments, applyAdjustments } from './adjust.js';
 import { clampBirthYear, industryForEra, startYearOf, sirQuarter, worldSirQuarter, sirWave, sirLayoffDue, sirLayoffShare, calendarYear } from './era.js';
 import {
-  closeLifeQuarter, lifeMoodTerms, childCostPerYear, partnerTakeHome, partnerCostPerYear, afterDivorce,
+  closeLifeQuarter, lifeMoodTerms, partnerTakeHome, afterDivorce,
 } from './family.js';
 import { rollMisfortunes, illnessHealthCost } from './misfortune.js';
-import { createSchool, beginTerm, schoolDay, closeTerm, leaveSchoolIfDone, studentContext, termOf, openingSchoolCard } from './school.js';
+import { savingsReturns, studentLoanInterest, settleStudentLoan, householdCosts, settleHousehold, formatMoney } from './money.js';
+import { createSchool, beginTerm, schoolDay, closeTerm, leaveSchoolIfDone, studentContext, termOf, openingSchoolCard, useCareerStart, studentTitle, termLabel, yearOfStudy, transcriptText } from './school.js';
 
 export const MARKET_STATES = ['boom', 'normal', 'recession'];
 const MARKET_TRANSITIONS = {
@@ -98,8 +99,9 @@ function createPerson({ seed = Date.now() % 1e9, characterId = 'simon', industry
     adjust: steps,
     birthYear: born,
     startYear: startYearOf(born, startStage === 'school' ? SCHOOL.startAge : TIME.startAge),
-    // 'school' or 'career'; turns since the stage began; the days the current turn runs.
+    // 'school' or 'career'; where this life began; turns since the stage began; the days the current turn runs.
     stage: startStage,
+    startStage,
     stageQuarter: 0,
     termDays: TIME.daysPerQuarter,
     school: null,
@@ -145,9 +147,11 @@ function createPerson({ seed = Date.now() % 1e9, characterId = 'simon', industry
 /**
  * Open the career: the employer, the first job, at the player's age now.
  * A school graduate keeps everything they bring; options can name the
- * industry and employer tier chosen at graduation.
+ * industry and employer tier chosen at graduation. A provisional start
+ * (a dropout's, whose field the expulsion card still decides) leaves the
+ * journal to recordCareerStart.
  */
-export function startCareerStage(game, { industryId = null, startTier = undefined } = {}) {
+export function startCareerStage(game, { industryId = null, startTier = undefined, provisional = false } = {}) {
   const player = game.player;
   if (industryId) game.industry = industryForEra(INDUSTRIES[industryId] ?? INDUSTRIES.tech, game.birthYear);
   if (startTier !== undefined) game.startTier = startTier && TIER_MIX[game.industry.id]?.[startTier] ? startTier : null;
@@ -159,19 +163,33 @@ export function startCareerStage(game, { industryId = null, startTier = undefine
     game.termDays = TIME.daysPerQuarter;
     player.plan = defaultPlan();
   }
-  if (fromSchool) alignRevolutionWithField(game);
+  if (fromSchool) {
+    // The calendar follows the academic year until here (see calendarYear).
+    game.schoolEndQuarter ??= game.quarterIndex;
+    alignRevolutionWithField(game);
+  }
   player.plan.project = projectFor(industry, 'safe').id;
   // A graduate's new colleagues are as much older as the graduate is (a postdoc at 27, not 22).
   const ageOffset = fromSchool ? Math.max(0, player.age - TIME.startAge) : 0;
-  joinOrganization(game, createOrganization(game.random, industry, { tier: game.tierLock ?? game.startTier, ageOffset }), 0);
+  joinOrganization(game, createOrganization(game.random, industry, { tier: game.tierLock ?? game.startTier, ageOffset }), 0, { journal: false });
   // A new graduate starts at the bottom of this employer's band.
   player.salary = game.org.industry.salaries[0];
+  if (!provisional) recordCareerStart(game);
 }
+
+/** The career's first lines in the journal: the field's revolution if a graduate's field met it already, then the first employer. */
+export function recordCareerStart(game) {
+  if (game.schoolRecord && game.sir && game.sir.quarter < game.quarterIndex) {
+    record(game, 'sirField', { year: game.sir.year, age: game.player.age - (game.quarterIndex - game.sir.quarter) / 4 });
+  }
+  record(game, 'joined', { company: game.org.companyName, title: game.industry.titles[game.player.level], tier: game.org.tier });
+}
+useCareerStart(startCareerStage, recordCareerStart);
 
 // ── Employment ─────────────────────────────────────────────────────────
 
 /** Put the player into an organisation at a level, displacing one peer. */
-export function joinOrganization(game, org, level) {
+export function joinOrganization(game, org, level, { journal = true } = {}) {
   const player = game.player;
   const seated = agentsAtLevel(org, level);
   if (seated.length > 0) {
@@ -194,7 +212,7 @@ export function joinOrganization(game, org, level) {
   for (const peer of org.agents) peer.relationship = Math.round(game.random.normal(0, 10));
   org.agents.push(player);
   game.org = org;
-  if (game.journal) record(game, 'joined', { company: org.companyName, title: game.industry.titles[level], tier: org.tier });
+  if (journal && game.journal) record(game, 'joined', { company: org.companyName, title: game.industry.titles[level], tier: org.tier });
   game.employment.employed = true;
   game.employment.unemployedQuarters = 0;
   game.flags.revealed = [];
@@ -467,7 +485,6 @@ function alignRevolutionWithField(game) {
   game.sir = null;
   if (game.quarterIndex <= quarter) return;
   game.sir = { quarter, year: calendarYear(game, quarter) };
-  record(game, 'sirField', { year: game.sir.year, age: game.player.age - (game.quarterIndex - quarter) / 4 });
 }
 
 // ── FIRE ───────────────────────────────────────────────────────────────
@@ -773,7 +790,6 @@ export function runDay(game) {
   trackWeek(game, player.health - healthBefore, player.motivation - motivationBefore);
   if (player.health <= 0) endGame(game, 'death');
   else if (player.motivation <= 0) endGame(game, 'breakdown');
-  else if (player.motivation <= 0) endGame(game, 'breakdown');
   const quarterOver = game.day >= game.termDays || Boolean(game.outcome);
   if (quarterOver && !game.outcome) game.phase = 'review';
   return { notes, quarterOver };
@@ -849,7 +865,6 @@ export function closeQuarter(game) {
   game.lastReport = report;
   game.quarterIndex += 1;
   game.stageQuarter += 1;
-  // Graduation (or expulsion) hands off to the workforce for now; the cards come with grad school.
   if (!game.outcome) leaveSchoolIfDone(game, report);
   if (!game.outcome) beginQuarter(game);
   else game.phase = 'over';
@@ -1339,12 +1354,11 @@ export function quarterlyExpenses(game) {
   // Committed costs come first: the floor, family, housing, bills, cover.
   // Lifestyle is a share of whatever is left, so a family on a modest salary
   // squeezes its spending rather than borrowing for it.
-  const family = childCostPerYear(game) + partnerCostPerYear(game);
+  const household = householdCosts(game).total;
   const mortgage = game.homeEquity > 0 ? 9000 : 0;
   const rent = game.homeEquity > 0 ? 0 : game.rentPremium ?? 0;
-  const plans = (game.paymentPlans ?? []).reduce((sum, plan) => sum + plan.perQuarter * 4, 0);
   const cobra = !employment.employed && game.flags.cobra ? MONEY.cobraPerQuarter * 4 : 0;
-  const committed = MONEY.livingFloor + family + mortgage + rent + plans + cobra;
+  const committed = MONEY.livingFloor + household + mortgage + rent + cobra;
   // A working partner's pay is the household's: it lifts what can be spent.
   const spare = Math.max(0, takeHome + partnerTakeHome(game) - committed);
   const lifestyle = share * Math.min(spare, MONEY.lifestyleCap) + share * (MONEY.lifestyleShareAbove / MONEY.lifestyleShare) * Math.max(0, spare - MONEY.lifestyleCap);
@@ -1377,15 +1391,14 @@ function payQuarter(game, report) {
     employment.benefitQuartersLeft -= 1;
   }
   const expenses = quarterlyExpenses(game);
-  game.paymentPlans = (game.paymentPlans ?? []).map((plan) => ({ ...plan, quartersLeft: plan.quartersLeft - 1 }))
-    .filter((plan) => plan.quartersLeft > 0);
+  const partnerIncome = settleHousehold(game);
   const returns = savingsReturns(game);
   const loanInterest = studentLoanInterest(game);
   game.homeEquity *= 1.0075;
-  game.savings += takeHome + partnerTakeHome(game) / 4 - expenses + returns;
+  game.savings += takeHome + partnerIncome - expenses + returns;
   if (game.studentLoan) settleStudentLoan(game, loanInterest);
   game.lifetimeEarnings += income;
-  report.partnerIncome = partnerTakeHome(game) / 4;
+  report.partnerIncome = partnerIncome;
   game.yearIncome += income;
   if (game.quarterIndex % 4 === 3) {
     game.lastYearIncome = game.yearIncome;
@@ -1401,40 +1414,10 @@ function payQuarter(game, report) {
   }
 }
 
-/**
- * A quarter's return on savings, or the interest on debt: student loans at
- * their own rate, any other debt at the credit rate.
- */
-export function savingsReturns(game) {
-  if (game.savings > 0) return game.savings * MONEY.returns[game.market] / 4;
-  const loan = Math.min(game.studentLoan ?? 0, -game.savings);
-  return (game.savings + loan) * MONEY.debtInterestPerQuarter - loan * SCHOOL.loanInterestPerQuarter;
-}
-
-/** This quarter's interest on the student-loan part of the debt. */
-export function studentLoanInterest(game) {
-  return Math.min(game.studentLoan ?? 0, Math.max(0, -game.savings)) * SCHOOL.loanInterestPerQuarter;
-}
-
-/**
- * Add new borrowing to the student loan, then hold it to the debt that is
- * left: whatever the savings have paid back is paid off.
- */
-export function settleStudentLoan(game, added) {
-  game.studentLoan = Math.min((game.studentLoan ?? 0) + added, Math.max(0, -game.savings));
-}
-
 export function netWorth(game) {
   return game.savings + game.homeEquity;
 }
 
-export function formatMoney(amount) {
-  const sign = amount < 0 ? '−' : '';
-  const value = Math.abs(amount);
-  if (value >= 1e6) return `${sign}$${(value / 1e6).toFixed(value >= 1e7 ? 1 : 2)}M`;
-  if (value >= 1e3) return `${sign}$${Math.round(value / 1e3)}k`;
-  return `${sign}$${Math.round(value)}`;
-}
 
 // ── Health, market, the end ────────────────────────────────────────────
 
@@ -1473,16 +1456,23 @@ function checkOutcome(game, report) {
 export function endGame(game, kind) {
   if (game.outcome) return;
   const player = game.player;
+  const inSchool = game.stage === 'school';
   game.outcome = {
     kind,
     age: player.age,
     level: player.level,
     peakLevel: Math.max(game.peakLevel, player.level),
-    title: titleOf(game, Math.max(game.peakLevel, player.level)),
+    // An ending at university is a student's: the degree in progress and the term, not a job title.
+    title: inSchool ? studentTitle(game) : titleOf(game, Math.max(game.peakLevel, player.level)),
     netWorth: netWorth(game),
     lifetimeEarnings: game.lifetimeEarnings,
     quarters: game.quarterIndex + 1,
   };
+  if (inSchool) {
+    Object.assign(game.outcome, {
+      stage: 'school', term: termLabel(game), termName: termOf(game).name, yearOfStudy: yearOfStudy(game), degree: game.school.level, majorId: game.school.majorId, transcript: transcriptText(game),
+    });
+  }
   game.phase = 'over';
   game.outcome.score = careerScore(game);
 }
@@ -1525,4 +1515,4 @@ export function log(game, text) {
   if (game.log.length > 200) game.log.shift();
 }
 
-export { RATING_LABELS, utilizationOf };
+export { RATING_LABELS, utilizationOf, savingsReturns, studentLoanInterest, settleStudentLoan, formatMoney };

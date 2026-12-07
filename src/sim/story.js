@@ -2,6 +2,9 @@
 // as they happen; the summary assembles fixed sentences chosen by what the
 // journal shows, so every career reads as its own.
 
+import { SCHOOL } from '../config.js';
+import { calendarYear } from './era.js';
+
 /** Note a moment in the career. */
 export function record(game, kind, details = {}) {
   if (!game.journal) game.journal = [];
@@ -50,6 +53,7 @@ function money(amount) {
  *   { verdict, paragraphs: [string] }
  */
 export function careerSummary(game) {
+  if (game.outcome?.stage === 'school') return schoolSummary(game);
   const journal = game.journal ?? [];
   const player = game.player;
   const outcome = game.outcome;
@@ -64,8 +68,8 @@ export function careerSummary(game) {
   // Opening.
   const joined = first(journal, 'joined');
   // A school start joins its first employer at the hand-off, years after the game began.
-  const startYear = game.startYear && joined ? game.startYear + Math.floor(joined.quarter / 4) : game.startYear;
-  const leaving = first(journal, 'expelled') ? 'left university without a degree' : pick(game, 1, ['walked off the graduation stage', 'left university', 'threw the cap and kept walking']);
+  const startYear = game.startYear && joined ? calendarYear(game, joined.quarter) : game.startYear;
+  const leaving = leavingUniversity(game, journal);
   paragraphs.push(`${player.name}, ${game.character.mbti} and ${game.character.archetype.toLowerCase()}, `
     + `${leaving}${startYear ? ` in ${startYear}` : ''} into ${industry.name.toLowerCase()}`
     + `${joined ? `, starting as ${joined.title} at ${joined.company}` : ''}.`);
@@ -217,6 +221,46 @@ export function careerSummary(game) {
   }[outcome?.kind] ?? '');
 
   return { verdict: careerVerdict(game, { peak, promotions: promotions.length, losses: losses.length, burnouts, moves }), paragraphs: paragraphs.filter(Boolean) };
+}
+
+const DEGREE_NAMES = { undergrad: 'bachelor\'s', master: 'master\'s', phd: 'PhD' };
+
+/** How a school start left university, for the story's first line. */
+function leavingUniversity(game, journal) {
+  const dismissed = first(journal, 'dismissed');
+  if (dismissed) return `left a ${DEGREE_NAMES[dismissed.level]} program early, a ${DEGREE_NAMES[dismissed.degree]} in hand,`;
+  if (first(journal, 'masteredOut')) return 'left the PhD with a master\'s';
+  if (first(journal, 'expelled')) return 'left university without a degree';
+  return pick(game, 1, ['walked off the graduation stage', 'left university', 'threw the cap and kept walking']);
+}
+
+const YEAR_WORDS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
+
+/**
+ * A life that ended at university: the student, the degree in progress, the
+ * term it stopped in. No job, no title, no career.
+ */
+function schoolSummary(game) {
+  const journal = game.journal ?? [];
+  const player = game.player;
+  const outcome = game.outcome;
+  const firstName = player.name.split(' ')[0];
+  const major = SCHOOL.majors[outcome.majorId]?.name ?? 'their subject';
+  const paragraphs = [];
+  paragraphs.push(`${player.name}, ${game.character.mbti} and ${game.character.archetype.toLowerCase()}, started university in ${game.startYear} to read ${major}`
+    + `${outcome.degree === 'undergrad' ? '' : `, and stayed on for a ${DEGREE_NAMES[outcome.degree]}`}.`);
+  if (outcome.transcript) paragraphs.push(`The transcript so far: ${outcome.transcript}.`);
+  const life = [];
+  if (first(journal, 'dating')) life.push(`fell for ${first(journal, 'dating').partner ?? 'someone'}`);
+  if (count(journal, 'burnout')) life.push(`burned out ${count(journal, 'burnout') === 1 ? 'once' : `${count(journal, 'burnout')} times`}`);
+  if (life.length) paragraphs.push(`Outside class, ${firstName} ${life.join(', ')}.`);
+  const age = Math.floor(outcome.age);
+  const when = `in the ${outcome.termName} of the ${YEAR_WORDS[outcome.yearOfStudy - 1] ?? `${outcome.yearOfStudy}th`} year`;
+  paragraphs.push({
+    death: outcome.cause === 'cancer' ? `It ended at ${age}, ${when}, after a long fight with cancer, the degree unfinished.` : `It ended at ${age}, ${when}, in a hospital. The degree was never finished.`,
+    breakdown: `It ended at ${age}, ${when}: months of burnout with no rest, until ${firstName} could not go on. The degree was never finished.`,
+  }[outcome.kind] ?? `It ended at ${age}, ${when}.`);
+  return { verdict: careerVerdict(game, { peak: 0, promotions: 0, losses: 0, burnouts: count(journal, 'burnout'), moves: 0 }), paragraphs };
 }
 
 /** A name for the shape of the career. */

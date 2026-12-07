@@ -11,7 +11,7 @@ import { rememberAnswer, pickRemembered } from '../sim/autopilot.js';
 import { downloadShareDocument, showShareDocument } from './share.js';
 import { RATING_LABELS, totalBandwidth, effectiveHours, projectSpec, dailyCoreOutput, onBurnoutLeave } from '../sim/agent.js';
 import { agentsAtLevel, employedAgents } from '../sim/org.js';
-import { CHARACTERS, INDUSTRIES, TIME, BANDWIDTH, MOTIVATION, ORG, ERA, TIER_MIX, SCHOOL } from '../config.js';
+import { CHARACTERS, INDUSTRIES, TIME, BANDWIDTH, MOTIVATION, ORG, ERA } from '../config.js';
 import { createOffice, officeTier } from './office.js';
 import { officeThemeFor } from './office-themes.js';
 import { peerLook } from './figures.js';
@@ -28,7 +28,8 @@ import { socialEquilibrium, familyTarget, dateNight, breakUp, partnerIncome } fr
 import { createIntro } from './intro.js';
 import { createMusic } from './music.js';
 import { calendarYear } from '../sim/era.js';
-import { termLabel, majorOf, offeredTiers, recordOf } from '../sim/school.js';
+import { termLabel, offeredTiers, pickOfferedTier, degreeTerms, studentTitle } from '../sim/school.js';
+import { createRandom } from '../sim/random.js';
 import { majorCards, majorField, peoplePanel, gradesPanel, termReportPanel, schoolMeter, courseworkTile, schoolJourneyPanel } from './school-panels.js';
 import { createCutscenePlayer, END_SCENES, INTERIM_SCENES, JOURNAL_SCENES, endingSceneFor, sceneData } from './cutscenes.js';
 
@@ -220,9 +221,7 @@ function playHandOff() {
 
 /** A direct start's "Surprise me": one of the offered tiers, drawn by the industry's mix. */
 function drawOfferedTier(industryId, offered) {
-  const mix = TIER_MIX[industryId] ?? {};
-  let roll = Math.random() * offered.reduce((sum, tier) => sum + (mix[tier] ?? 1), 0);
-  return offered.find((tier) => (roll -= mix[tier] ?? 1) < 0) ?? offered[offered.length - 1];
+  return pickOfferedTier(createRandom(Math.floor(Math.random() * 1e9)), industryId, offered);
 }
 
 /** The employer screen for a first job: the tiers this record is offered in a field. */
@@ -241,7 +240,8 @@ function showEmployerScreen(industryId, offered, graduating) {
 function routeGraduation() {
   const next = app.game.school?.next;
   if (next?.path !== 'workforce') return false;
-  showEmployerScreen(next.industryId, offeredTiers(next.industryId, recordOf(app.game.school)), true);
+  // The offers were made when the card was answered (school.next.offers); the last summer does not change them.
+  showEmployerScreen(next.industryId, next.offers, true);
   return true;
 }
 
@@ -418,13 +418,9 @@ function finishTerm(game, report) {
 
 // ── Developer: skipping ahead through university ───────────────────────
 
-function degreeTermCount(game) {
-  return SCHOOL.degreeYears[game.school.level] * SCHOOL.terms.length;
-}
-
 function openSettings() {
   const game = app.game;
-  const school = app.screen === 'game' && game?.stage === 'school' && !game.outcome ? { term: game.school.termsDone + 1, terms: degreeTermCount(game) } : null;
+  const school = app.screen === 'game' && game?.stage === 'school' && !game.outcome ? { term: game.school.termsDone + 1, terms: degreeTerms(game.school) } : null;
   openModal('settings', settingsPanel(settings, audio.isEnabled(), END_SCENES, INTERIM_SCENES, school), true);
 }
 
@@ -444,7 +440,7 @@ function developerJump(target) {
   const game = app.game;
   if (game?.stage !== 'school') return;
   closeModal();
-  const last = degreeTermCount(game) - 1;
+  const last = degreeTerms(game.school) - 1;
   const goal = Math.max(0, Math.min(last, Math.round(target) || 0));
   while (game.stage === 'school' && !game.outcome && game.school.termsDone < goal) playTermQuickly(game);
   app.journalSeen = game.journal.length;
@@ -770,11 +766,6 @@ function updateHud(full) {
   if (!management.hidden) $('#management-slider').value = Math.round(player.plan.managementStyle * 100);
 }
 
-function studentTitle(game) {
-  const level = game.school.level;
-  return level === 'undergrad' ? `${majorOf(game).name} student` : `${level === 'phd' ? 'PhD' : 'Master\'s'} student`;
-}
-
 /** At university the org tree is the people you know, and performance is grades. */
 function updateSideButtons(inSchool) {
   $('#org-button').lastChild.textContent = inSchool ? 'People' : 'Org tree';
@@ -1031,7 +1022,7 @@ function handleAction(action, target) {
     case 'panel-journey': openModal('journey', game.stage === 'school' ? schoolJourneyPanel(game, netWorth(game)) : journeyPanel(game), true); break;
     case 'settings': openSettings(); break;
     case 'dev-jump-term': developerJump(Number($('#dev-term').value) - 1); break;
-    case 'dev-graduation': developerJump(degreeTermCount(game) - 1); break;
+    case 'dev-graduation': developerJump(degreeTerms(game.school) - 1); break;
     case 'toggle-music':
       settings.music = settings.music === false;
       music.setEnabled(settings.music);
@@ -1100,9 +1091,11 @@ function handleAction(action, target) {
       showScreen('title');
       break;
     case 'same-again': {
-      const { character, industry, schoolRecord } = game;
+      // The same person, started where they started last time: at university with the same major, or straight into the career.
+      const { character, industry } = game;
+      const majorId = game.schoolRecord?.majorId ?? game.school?.majorId ?? game.outcome?.majorId;
       closeModal();
-      if (schoolRecord) startCareer({ characterId: character.id, industryId: majorField(schoolRecord.majorId), faceStyle: game.player.look.faceStyle, startStage: 'school', majorId: schoolRecord.majorId });
+      if (game.startStage === 'school') startCareer({ characterId: character.id, industryId: majorField(majorId), faceStyle: game.player.look.faceStyle, startStage: 'school', majorId });
       else startCareer({ characterId: character.id, industryId: industry.id, startTier: game.startTier, faceStyle: game.player.look.faceStyle });
       break;
     }
@@ -1316,7 +1309,7 @@ function selectTab(name) {
 }
 
 function renderCharacterPick() {
-  $('#character-grid').innerHTML = characterCards();
+  $('#character-grid').innerHTML = characterCards(app.pick.startStage);
 }
 
 // ── Boot ───────────────────────────────────────────────────────────────

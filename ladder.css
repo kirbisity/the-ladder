@@ -172,6 +172,8 @@ h2, h3 { margin: 0; text-wrap: balance; }
 .pick-card.character .portrait { grid-row: span 4; width: 56px; height: 56px; }
 .pick-card.character h3 { font-size: 20px; }
 .pick-card.character .archetype { font-size: 13px; }
+.pick-card.character .family-share { font-size: 12px; margin: 2px 0 6px; color: var(--good, #6fcf97); }
+.pick-card.character .family-share.loans { color: var(--warn, #f2c94c); }
 .pick-grid.employers { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .pick-card.employer h3 { font-size: 22px; }
 .tag-row { display: flex; flex-wrap: wrap; gap: 6px; }

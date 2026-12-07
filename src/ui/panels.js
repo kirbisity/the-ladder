@@ -582,6 +582,13 @@ export const HELP_PAGES = [
     'At the end of each quarter you are reviewed against everyone at your level, paid, and maybe promoted.',
     'Events arrive between quarters. Your choices change your relationships, your health and your future.',
   ] },
+  { title: 'University', items: [
+    'Start at university at 18, or skip it: a direct start counts as an average graduate, with no head start and no penalty.',
+    'Four terms a year: Fall and Spring semesters (60 days, busy), a short Winter Break, and a Summer that opens with one big choice: courses, an internship (from the second summer), research, or a break.',
+    'The sliders become Study, Research, Clubs/Social and Rest, on the same equations as work. Each semester\'s GPA is your study against your classmates\'. Under 2.0 is probation; two probation semesters in a row is expulsion, and you start work as a dropout at the lowest tier.',
+    'People shows your department: an advisor, professors and classmates, with the same relationship scores as colleagues. Clubs win friends; research time wins professors, and a cold email can get you into a lab, where research turns into papers.',
+    'Graduation asks what next: a job (your record picks which employers make an offer), a master\'s or a PhD. After a PhD you can stay in academia as a postdoc. The record matters only at the door: once you have a job, nobody asks about your GPA again.',
+  ] },
   { title: 'Bandwidth and hours', items: [
     'Daily bandwidth = hours × IQ × √health × motivation^0.3. Split it four ways: Delivery, Mentoring, Networking, Recovery.',
     'Delivery drives your review. Mentoring and Networking build promotion readiness and relationships. Recovery protects health and teaches skill.',
@@ -712,7 +719,8 @@ export function menuPanel(hasGame) {
       <button class="choice" data-action="help">How to play</button>
       <button class="choice" data-action="settings">Settings</button>
       ${hasGame ? '<button class="choice" data-action="save-quit">Save and return to title</button>' : ''}
-      <button class="choice" data-action="new-career">Start a new career</button>
+      <button class="choice" data-action="new-school">New life: start at university</button>
+      <button class="choice" data-action="new-career">New life: start career</button>
     </div>`;
 }
 
@@ -747,10 +755,21 @@ export function storyPanel(game, page) {
       ${page < pages - 1 ? `<button class="button small primary" data-story="${page + 1}">Next</button>` : '<button class="button small primary" data-story="-1">Finish</button>'}</div>`;
 }
 
+// An ending at university: the student, the term, the degree left unfinished.
+const SCHOOL_LINES = {
+  death: (game, outcome) => `${outcome.cause === 'cancer' ? 'Cancer took you' : 'Your heart gave out'} at ${Math.floor(outcome.age)}, in the ${outcome.term}. The department sent flowers, and your seat in the lecture hall stayed empty.`,
+  breakdown: (game, outcome) => `At ${Math.floor(outcome.age)}, in the ${outcome.term}, you could not go on. Burnout ran on with no rest until nothing was left, and the degree was never finished.`,
+};
+
+function outcomeLine(game, outcome) {
+  const school = outcome.stage === 'school' && SCHOOL_LINES[outcome.kind];
+  return school ? school(game, outcome) : OUTCOMES[outcome.kind].line(game, outcome);
+}
+
 /** The ending's title and one-line telling, for the end panel and the shareable page. */
 export function outcomeText(game) {
   const entry = OUTCOMES[game.outcome.kind];
-  return { title: entry.title, line: entry.line(game, game.outcome) };
+  return { title: entry.title, line: outcomeLine(game, game.outcome) };
 }
 
 export function gameOverPanel(game) {
@@ -760,14 +779,16 @@ export function gameOverPanel(game) {
   const support = outcome.kind === 'breakdown'
     ? '<p class="support">This is a game. If work is wearing you down in real life, please talk to someone: in the US call or text 988; elsewhere, findahelpline.com lists free, confidential lines.</p>'
     : '';
-  return `${head(outcome.kind === 'retired' ? 'Career complete' : 'Career over', entry.title, false).replace('<h2>', '<h2 class="outcome-title">')}
-    <p class="lead">${escapeHtml(entry.line(game, outcome))}</p>
-    <div class="figures">${figure('Highest title', escapeHtml(outcome.title))}${figure('Net worth', formatMoney(outcome.netWorth))}${figure('Earned', formatMoney(outcome.lifetimeEarnings))}${figure('Score', outcome.score.toLocaleString())}</div>
+  const inSchool = outcome.stage === 'school';
+  const kicker = inSchool ? 'At university' : outcome.kind === 'retired' ? 'Career complete' : 'Career over';
+  return `${head(kicker, entry.title, false).replace('<h2>', '<h2 class="outcome-title">')}
+    <p class="lead">${escapeHtml(outcomeLine(game, outcome))}</p>
+    <div class="figures">${inSchool ? figure(escapeHtml(outcome.title), `Year ${outcome.yearOfStudy}`) : figure('Highest title', escapeHtml(outcome.title))}${figure('Net worth', formatMoney(outcome.netWorth))}${figure('Earned', formatMoney(outcome.lifetimeEarnings))}${figure('Score', outcome.score.toLocaleString())}</div>
     ${historyChart(game)}
     ${support}
     <div class="actions"><button class="button primary" data-story="0">Read your story: ${escapeHtml(verdict)}</button>
       <button class="button" data-action="share-story">Show my shareable page</button>
-      <button class="button" data-action="same-again">Same person again</button><button class="button" data-action="new-career">New career</button></div>`;
+      <button class="button" data-action="same-again">Same person again</button><button class="button" data-action="new-school">New: at university</button><button class="button" data-action="new-career">New: start career</button></div>`;
 }
 
 const DIFFICULTY_NOTES = {
@@ -802,12 +823,21 @@ export function charactersByDifficulty() {
 }
 
 /** Compact cards for the roster; clicking one opens that character's stats page. */
-export function characterCards() {
+/** Who pays for university: the family's share of the bill, in words. */
+export function familyShareText(character) {
+  const share = character.familySupport ?? 1;
+  if (share >= 1) return 'Family pays for university';
+  if (share >= 0.5) return 'Family pays most of university';
+  return 'Mostly student loans';
+}
+
+export function characterCards(startStage = 'career') {
   return charactersByDifficulty().map((character) => `<button class="pick-card character" data-character="${character.id}">
     ${portrait(character.look, 64)}
     <h3>${escapeHtml(firstNameOf(character))}</h3>
     <div class="tag-row"><span class="tag blue">${character.mbti}</span><span class="tag">IQ ${character.iq}</span><span class="tag">Pol ${character.pol}</span>${bestFit(character.id) ? `<span class="tag good">${bestFit(character.id).track.replace(' ladder', '')}</span>` : ''}</div>
     <p class="archetype">${escapeHtml(character.archetype)}</p>
+    ${startStage === 'school' ? `<p class="family-share ${(character.familySupport ?? 1) < 0.5 ? 'loans' : ''}">${familyShareText(character)}</p>` : ''}
     ${difficultyBadge(character.difficulty)}
   </button>`).join('');
 }
@@ -910,6 +940,7 @@ export function characterProfile(characterId, faceStyle = null, adjust = {}, bir
         <h2>${escapeHtml(firstNameOf(character))}</h2>${difficultyBadge(character.difficulty)}</div>
     </div>
     <p class="profile-blurb">${escapeHtml(character.blurb)} <span class="muted">${escapeHtml(DIFFICULTY_NOTES[character.difficulty])}</span></p>
+    ${startStage === 'school' ? `<p class="best-fit"><strong>University:</strong> ${familyShareText(base)}: the family pays ${Math.round((base.familySupport ?? 1) * 100)}% of tuition and living${(base.familySupport ?? 1) < 1 ? ', and the rest is student debt carried into the career' : ''}.</p>` : ''}
     ${bestFit(character.id) ? `<p class="best-fit"><strong>Best fit:</strong> ${bestFit(character.id).track} · strongest in ${escapeHtml(bestFit(character.id).industry)} · hardest in ${escapeHtml(bestFit(character.id).worst)}</p>` : ''}
     <div class="face-picker"><span>Face</span>${Object.entries(FACE_STYLES).map(([id, entry]) => `<button class="face-chip ${id === (faceStyle ?? character.look.faceStyle) ? 'on' : ''}" data-face-style="${id}">${escapeHtml(entry.label)}</button>`).join('')}</div>
     ${birthYearPicker(birthYear, startStage)}

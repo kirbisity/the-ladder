@@ -34,7 +34,7 @@ export function socialGain(game) {
   const raw = parts.reduce((sum, part) => sum + part.value, 0);
   const temperament = isExtrovert(player) ? SOCIAL.extrovertGain : SOCIAL.introvertGain;
   const evenings = clamp(1 - SOCIAL.hoursPenaltyPerHour * Math.max(0, plan.hours - 9), SOCIAL.gainFloor, 1);
-  const work = (game.employment.employed ? 1 : SOCIAL.joblessGainShare) * (plan.weekends ? WEEKEND.socialShare : 1);
+  const work = (game.employment.employed || game.stage === 'school' ? 1 : SOCIAL.joblessGainShare) * (plan.weekends ? WEEKEND.socialShare : 1);
   const total = raw * temperament * evenings * work;
   return { total, parts, temperament, evenings, work };
 }
@@ -259,7 +259,7 @@ export function familyTarget(game) {
   add('Temperament', (partner.warmth - 0.5) * FAMILY.warmthWeight);
   if (player.plan.weekends) add('Weekends at work', -WEEKEND.familyCost);
   if (game.savings < 0) add('Money worries', -FAMILY.debtStrain);
-  if (!game.employment.employed) add('The job search', -FAMILY.joblessStrain);
+  if (!game.employment.employed && game.stage !== 'school') add('The job search', -FAMILY.joblessStrain);
   if (game.family?.boostQuarters > 0) add('Making an effort', game.family.boost);
   if (illnessFamilyTerm(game)) add(`${partner.name.split(' ')[0]}'s illness fills the house`, illnessFamilyTerm(game));
   if (partner.motivation < 35) add(`${partner.name.split(' ')[0]} is low`, -(35 - partner.motivation) * 0.3);

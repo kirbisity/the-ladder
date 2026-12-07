@@ -160,8 +160,17 @@ export const POLICIES = {
   },
 };
 
+// At university every bot studies the same way for now: study-heavy and
+// balanced, resting harder when burned out. Study styles arrive with the school deck.
+const STUDENT_PLAN = { hours: 8.5, shares: [0.55, 0.1, 0.2, 0.15], openness: 0.3 };
+const STUDENT_BURNOUT_PLAN = { hours: 7.5, shares: [0.35, 0.05, 0.1, 0.5], openness: 0.3 };
+
 // Plans name a project by role; the industry decides which project that is.
 function applyPlan(game, policy) {
+  if (game.stage === 'school') {
+    setPlan(game, game.player.burnout.active ? STUDENT_BURNOUT_PLAN : STUDENT_PLAN);
+    return;
+  }
   const plan = { ...policy.plan(game) };
   const open = projectsOpenTo(game.player, game.industry);
   const wanted = projectFor(game.industry, plan.project ?? 'safe');
@@ -206,8 +215,8 @@ export function playQuarter(game, policy) {
  */
 // Balance is measured on the career, not on fate: crashes, fires and cancer are switched off, so a character's
 // retirement rate does not hang on whether the dice took them in a car.
-export function playCareer({ seed, characterId, industryId, policyName, tierLock = null, track = null, birthYear = undefined }) {
-  const game = createGame({ seed, characterId, industryId, tierLock, misfortune: false, birthYear });
+export function playCareer({ seed, characterId, industryId, policyName, tierLock = null, track = null, birthYear = undefined, startStage = 'career' }) {
+  const game = createGame({ seed, characterId, industryId, tierLock, misfortune: false, birthYear, startStage });
   game.botForceTrack = track;
   game.botRandom = (function makeBotRandom() {
     let state = seed * 7919 + 13;

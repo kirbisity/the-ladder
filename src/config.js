@@ -853,6 +853,8 @@ export const FACE_STYLES = {
 export const CHARACTERS = [
   {
     id: 'simon',
+    // Share of university tuition and living costs the family pays; the rest is student loans.
+    familySupport: 1,
     gender: 'male',
     difficulty: 3,
     difficultyIndex: 0.48,
@@ -871,6 +873,7 @@ export const CHARACTERS = [
   },
   {
     id: 'jennifer',
+    familySupport: 0.8,
     gender: 'female',
     difficulty: 3,
     difficultyIndex: 0.43,
@@ -889,6 +892,7 @@ export const CHARACTERS = [
   },
   {
     id: 'chloe',
+    familySupport: 1,
     gender: 'female',
     difficulty: 3,
     difficultyIndex: 0.5,
@@ -910,6 +914,7 @@ export const CHARACTERS = [
   },
   {
     id: 'joseph',
+    familySupport: 0.25,
     gender: 'male',
     difficulty: 4,
     difficultyIndex: 0.75,
@@ -928,6 +933,7 @@ export const CHARACTERS = [
   },
   {
     id: 'richard',
+    familySupport: 1,
     gender: 'male',
     difficulty: 3,
     difficultyIndex: 0.48,
@@ -946,6 +952,7 @@ export const CHARACTERS = [
   },
   {
     id: 'christian',
+    familySupport: 0.85,
     gender: 'male',
     difficulty: 2,
     difficultyIndex: 0.27,
@@ -964,6 +971,7 @@ export const CHARACTERS = [
   },
   {
     id: 'adam',
+    familySupport: 0.9,
     gender: 'male',
     difficulty: 1,
     difficultyIndex: 0.17,
@@ -982,6 +990,7 @@ export const CHARACTERS = [
   },
   {
     id: 'eve',
+    familySupport: 0.3,
     gender: 'female',
     difficulty: 4,
     difficultyIndex: 0.76,
@@ -1000,6 +1009,7 @@ export const CHARACTERS = [
   },
   {
     id: 'chaitravi',
+    familySupport: 0.8,
     gender: 'female',
     difficulty: 2,
     difficultyIndex: 0.32,
@@ -1018,6 +1028,7 @@ export const CHARACTERS = [
   },
   {
     id: 'bill',
+    familySupport: 0.7,
     gender: 'male',
     difficulty: 5,
     difficultyIndex: 0.88,
@@ -1163,4 +1174,66 @@ export const PEERS = {
   // Ambition, 0..1. Colleagues competing for promotions are career-minded:
   // few coast, so a focused player is average among them, not a star.
   ambitionRange: [0.45, 0.95],
+};
+
+// University, the stage before the career (see src/sim/school.js). Four
+// turns a year on the academic calendar; a term's drift on the body and mood
+// scales with its length, because a day costs the same wherever it falls.
+export const SCHOOL = {
+  // Freshmen arrive at 18; four undergraduate years end at the career's start age.
+  startAge: 18,
+  // Fall and spring are full semesters; winter break is short; summer sits between.
+  terms: [
+    { id: 'fall', name: 'Fall Semester', days: 60, semester: true },
+    { id: 'winter', name: 'Winter Break', days: 20, semester: false },
+    { id: 'spring', name: 'Spring Semester', days: 60, semester: true },
+    { id: 'summer', name: 'Summer', days: 40, semester: false },
+  ],
+  degreeYears: { undergrad: 4, master: 2, phd: 5 },
+  // A term opens with an event as often as a working quarter does (EVENTS.chancePerQuarter);
+  // per-term density arrives with the school deck.
+  eventChancePerTerm: 0.7,
+  // A placeholder until majors arrive: no stat changes, no field fit.
+  majors: { undeclared: { id: 'undeclared', name: 'Undeclared', modifiers: {}, fit: {} } },
+  defaultMajor: 'undeclared',
+  // The department the player knows by name; the rest of the student body is never simulated.
+  department: { professors: 4, classmates: 6 },
+  // Classmates are the graduates who become the workforce peers: the same IQ mean (PEERS.iqMean).
+  classmateIq: { mean: 130, deviation: 10 },
+  // Most students spend a little over a standard day on school, about half of it studying.
+  classmateHours: { mean: 8.5, deviation: 1 },
+  classmateStudyShare: [0.35, 0.65],
+  professorAge: [34, 66],
+  professorIq: { mean: 140, deviation: 8 },
+  // Grades are curved against the whole class, which the classmates sample;
+  // the spread never falls under this share of the class mean.
+  gradeSpreadFloor: 0.1,
+  // Luck on exam day: a term's study score is scaled by a normal draw of this spread.
+  gradeLuck: 0.08,
+  // Class percentile to grade points, linear between points. The median US
+  // college GPA is about 3.2; the top tenth of a class earns straight As.
+  gradeCurve: [[0, 1.7], [0.1, 2.3], [0.3, 3.0], [0.5, 3.3], [0.75, 3.7], [0.92, 4.0]],
+  // Coursework teaches the field, not the job: school learning counts at this
+  // share, so a typical graduate arrives with the skill a direct starter has
+  // (SKILL.startMean) and nobody who skips school is behind.
+  startSkill: 5,
+  skillLearnRate: 0.4,
+  // Relationships at school: clubs and social time win classmates, research
+  // time wins the advisor (same 5% decay a term as colleagues).
+  classmateGain: 2,
+  advisorGain: 3,
+  relationshipDecay: 0.05,
+  // The family cushion a direct starter has (MONEY.startSavings), held from 18.
+  startSavings: 12000,
+  // Net price after grants at a public university: tuition, then room,
+  // board and books beyond what a campus job covers. Spread evenly over the
+  // four terms; the family pays its share (familySupport on the character).
+  tuitionPerYear: 8000,
+  livingPerYear: 8000,
+  // Federal student loans, about 5.5% a year, not the credit rate on other debt.
+  loanInterestPerQuarter: 0.014,
+  // A paid internship term (stub until the summer choice arrives).
+  internshipPayPerTerm: 12000,
+  // A PhD pays no tuition and a stipend that covers living (stub until grad school).
+  phdStipendPerYear: 36000,
 };

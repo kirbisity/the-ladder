@@ -12,8 +12,8 @@ import { tieredIndustry } from './org.js';
 
 // Version 2 added FMLA, the career journal and mid-quarter events; 3 the
 // renamed roster, holidays and FIRE; 4 company tiers and career tracks;
-// 5 aging (the vitals log) and event cooldowns.
-export const SAVE_VERSION = 5;
+// 5 aging (the vitals log) and event cooldowns; 6 the university stage.
+export const SAVE_VERSION = 6;
 
 function eventToData(entry) {
   return entry ? { id: entry.event.id, data: entry.data } : null;
@@ -88,7 +88,7 @@ export function deserializeGame(text) {
     if (seated) game.player = seated;
   }
   let highest = game.player.id;
-  for (const agent of game.org?.agents ?? []) highest = Math.max(highest, agent.id);
+  for (const agent of [...(game.org?.agents ?? []), ...(game.school?.people ?? [])]) highest = Math.max(highest, agent.id);
   reserveAgentIds(highest);
   prepareCurrentEvent(game);
   return game;

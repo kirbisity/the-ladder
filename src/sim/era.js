@@ -24,8 +24,9 @@ export function industryForEra(industry, birthYear) {
   return { ...industry, salaries: industry.salaries.map((salary) => Math.round(salary * factor / 1000) * 1000), payFactor: factor, unscaled: industry };
 }
 
-export function startYearOf(birthYear) {
-  return clampBirthYear(birthYear) + TIME.startAge;
+/** The year the game starts: the year of turning the stage's start age (22 for the career). */
+export function startYearOf(birthYear, startAge = TIME.startAge) {
+  return clampBirthYear(birthYear) + startAge;
 }
 
 /** The calendar year a quarter falls in. */

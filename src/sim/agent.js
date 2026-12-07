@@ -371,6 +371,8 @@ export function stepDay(agent, context) {
   const quarter = agent.quarter;
   const days = TIME.daysPerQuarter ?? 60;
   const traits = agent.traits;
+  // School learning counts at a share of the job's (see SCHOOL.skillLearnRate).
+  const learnRate = context.learnRate ?? 1;
   quarter.days += 1;
 
   const bandwidth = totalBandwidth(agent);
@@ -400,9 +402,9 @@ export function stepDay(agent, context) {
 
     advanceProject(agent, coreOutput, citizenship, context.industry);
     stepIndustryDay(agent, context, coreOutput, politics, notes);
-    agent.skill += SKILL.learnFromWork * shares[CORE] * (1 - agent.skill / 100) / days;
+    agent.skill += SKILL.learnFromWork * learnRate * shares[CORE] * (1 - agent.skill / 100) / days;
   }
-  agent.skill += SKILL.learnFromRest * shares[RECOVERY] * (1 - agent.skill / 100) / days;
+  agent.skill += SKILL.learnFromRest * learnRate * shares[RECOVERY] * (1 - agent.skill / 100) / days;
 
   agent.health += healthDrift(agent, healthTarget(agent, context)) / days;
   agent.motivation += motivationDrift(agent) * (motivationTarget(agent, context) - agent.motivation) / days;

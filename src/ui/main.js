@@ -28,6 +28,7 @@ import { socialEquilibrium, familyTarget, dateNight, breakUp, partnerIncome } fr
 import { createIntro } from './intro.js';
 import { createMusic } from './music.js';
 import { calendarYear } from '../sim/era.js';
+import { termLabel } from '../sim/school.js';
 import { createCutscenePlayer, END_SCENES, INTERIM_SCENES, JOURNAL_SCENES, endingSceneFor, sceneData } from './cutscenes.js';
 
 const SAVE_KEY = 'the-ladder-save';
@@ -177,14 +178,19 @@ function sampleSceneData() {
   return { look: character.look, name: character.name, firstName: character.name.split(' ')[0], age: 62, born: 1990, died: 2052, title: 'Director', company: 'Stackwell', seed: 7, netWorth: 1e6 };
 }
 
-function startCareer(characterId, industryId, startTier = null, faceStyle = null, adjust = null, birthYear = ERA.defaultBirthYear) {
+function startCareer(characterId, industryId, startTier = null, faceStyle = null, adjust = null, birthYear = ERA.defaultBirthYear, startStage = 'career') {
   const seed = Math.floor(Math.random() * 1e9);
-  app.game = createGame({ seed, characterId, industryId, startTier, faceStyle, adjust, birthYear });
+  app.game = createGame({ seed, characterId, industryId, startTier, faceStyle, adjust, birthYear, startStage });
   app.paused = false;
   app.dayAccumulator = 0;
   app.readinessChimed = false;
   app.journalSeen = app.game.journal.length;
   buildSliders();
+  // The graduation intro belongs to the start of the career, not the first day of university.
+  if (startStage === 'school') {
+    enterGame();
+    return;
+  }
   showScreen('intro');
   intro.play(app.game, () => enterGame());
 }
@@ -591,13 +597,15 @@ function updateHud(full) {
 
   const quarterOfYear = (game.quarterIndex % 4) + 1;
   const year = Math.floor(game.quarterIndex / 4) + 1;
-  $('#clock-quarter').textContent = `Q${quarterOfYear} · ${calendarYear(game)}${game.sir ? ' · AI era' : ''}`;
+  const inSchool = game.stage === 'school';
+  const turnName = inSchool ? termLabel(game) : `Q${quarterOfYear}`;
+  $('#clock-quarter').textContent = `${turnName} · ${calendarYear(game)}${game.sir ? ' · AI era' : ''}`;
   void year;
-  $('#clock-title').textContent = game.employment.employed ? titleOf(game, player.level) : 'Between jobs';
-  $('#day-fill').style.width = `${game.day / TIME.daysPerQuarter * 100}%`;
+  $('#clock-title').textContent = inSchool ? 'Student' : game.employment.employed ? titleOf(game, player.level) : 'Between jobs';
+  $('#day-fill').style.width = `${game.day / game.termDays * 100}%`;
   const runButton = $('#run-button');
   runButton.classList.toggle('pulse', game.phase === 'plan');
-  runButton.textContent = game.phase === 'plan' ? `Start Q${quarterOfYear}` : game.phase === 'running' ? (app.paused ? 'Resume' : 'Pause') : 'Reviewing';
+  runButton.textContent = game.phase === 'plan' ? (inSchool ? 'Start term' : `Start Q${quarterOfYear}`) : game.phase === 'running' ? (app.paused ? 'Resume' : 'Pause') : 'Reviewing';
   runButton.disabled = game.phase !== 'plan' && game.phase !== 'running';
   $('#speed-button').textContent = `${SPEEDS[app.speedIndex]}×`;
 
@@ -796,7 +804,7 @@ function updateProject() {
   }
   const projectId = game.phase === 'plan' ? player.plan.project : player.quarter.projectId;
   const project = projectSpec(projectId, game.industry);
-  const daysLeft = TIME.daysPerQuarter - game.day;
+  const daysLeft = game.termDays - game.day;
   const progress = game.phase === 'plan' ? 0 : Math.min(1, player.quarter.projectProgress);
   const onPace = Math.min(1, projectedCompletion(game, projectId));
   const impactTone = project.impact === 'high' ? 'hot' : project.impact === 'medium' ? 'warn' : 'blue';
@@ -814,9 +822,10 @@ function updateProject() {
 function handleAction(action, target) {
   const game = app.game;
   switch (action) {
+    case 'new-school':
     case 'new-career':
       closeModal();
-      app.pick = { characterId: null, industryId: null };
+      app.pick = { characterId: null, industryId: null, startStage: action === 'new-school' ? 'school' : 'career' };
       renderCharacterPick();
       showScreen('character');
       break;
@@ -1017,7 +1026,7 @@ function bindInput() {
     const employer = event.target.closest('[data-employer]');
     if (employer) {
       const tier = employer.dataset.employer === 'random' ? null : employer.dataset.employer;
-      startCareer(app.pick.characterId, app.pick.industryId, tier, app.pick.faceStyle, app.pick.adjust ?? null, app.pick.birthYear);
+      startCareer(app.pick.characterId, app.pick.industryId, tier, app.pick.faceStyle, app.pick.adjust ?? null, app.pick.birthYear, app.pick.startStage ?? 'school');
       return;
     }
     const project = event.target.closest('[data-project]');
@@ -1188,8 +1197,8 @@ window.theLadder = {
   get office() { return office; },
   get cutscenes() { return cutscenes; },
   get settings() { return settings; },
-  start(characterId = 'simon', industryId = 'tech') {
-    startCareer(characterId, industryId);
+  start(characterId = 'simon', industryId = 'tech', startStage = 'career') {
+    startCareer(characterId, industryId, null, null, null, ERA.defaultBirthYear, startStage);
     intro.skip();
   },
 };

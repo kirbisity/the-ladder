@@ -42,6 +42,14 @@ export function sirQuarter(game) {
   return (year - start) * 4;
 }
 
+/** The quarter the revolution first reaches any field: the news a student meets at university. */
+export function worldSirQuarter(game) {
+  const year = Math.min(...Object.values(ERA.sirYear));
+  const start = game.startYear ?? startYearOf(ERA.defaultBirthYear);
+  if (start >= year) return ERA.lateStarterDelayQuarters;
+  return (year - start) * 4;
+}
+
 /** Whether the revolution has happened. */
 export function sirActive(game) {
   return Boolean(game.sir);

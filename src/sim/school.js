@@ -4,7 +4,7 @@
 // family and student loans. game.js hands the turn here while
 // game.stage === 'school', and graduation hands the person to the career.
 
-import { SCHOOL, PEERS, TIER_MIX, COMPANY_TIERS } from '../config.js';
+import { SCHOOL, PEERS, TIER_MIX, COMPANY_TIERS, INDUSTRIES } from '../config.js';
 import { createAgent, stepDay, clamp, CORE, CITIZENSHIP, POLITICS, RECOVERY } from './agent.js';
 import { randomName, startQuarterFor } from './org.js';
 import { record } from './story.js';
@@ -22,7 +22,7 @@ const MBTI = ['INTJ', 'ENFP', 'ENTP', 'ISTJ', 'ESTJ', 'INFJ', 'ISFP', 'ENTJ'];
  *
  * Args:
  *   game: a game with its person made and no career yet
- *   options: { majorId, level } — level is 'undergrad' (grad school comes later)
+ *   options: { majorId, level } — level is 'undergrad', 'master' or 'phd'
  */
 export function createSchool(game, { majorId = SCHOOL.defaultMajor, level = 'undergrad' } = {}) {
   const player = game.player;
@@ -53,28 +53,33 @@ export function createSchool(game, { majorId = SCHOOL.defaultMajor, level = 'und
     clubs: [],
     lab: null,
     papers: 0,
-    people: createDepartment(game.random, major),
+    next: null,
+    degrees: [],
+    people: createDepartment(game.random, major, player),
   };
   game.termDays = termOf(game).days;
 }
 
-function createDepartment(random, major) {
+function createDepartment(random, major, player) {
   const areas = Object.keys(SCHOOL.labAreas);
   const people = [createProfessor(random, 'advisor', random.pick(major.labs))];
   for (let index = 0; index < SCHOOL.department.professors; index += 1) people.push(createProfessor(random, 'professor', random.pick(areas)));
-  for (let index = 0; index < SCHOOL.department.classmates; index += 1) people.push(createClassmate(random));
-  return people;
+  return [...people, ...createClassmates(random, player)];
 }
 
-function createClassmate(random) {
+function createClassmates(random, player) {
+  return Array.from({ length: SCHOOL.department.classmates }, () => createClassmate(random, player));
+}
+
+function createClassmate(random, player) {
   const ambition = random.between(PEERS.ambitionRange[0], PEERS.ambitionRange[1]);
   return createAgent({
     name: randomName(random),
     role: 'classmate',
     mbti: random.pick(MBTI),
-    iq: clamp(random.normal(SCHOOL.classmateIq.mean, SCHOOL.classmateIq.deviation), 100, 160),
+    iq: clamp(random.normal(player.iq + SCHOOL.classmateIq.offsetFromPlayer, SCHOOL.classmateIq.deviation), 100, 170),
     pol: clamp(random.normal(PEERS.polMean, PEERS.polDeviation), 40, 150),
-    age: SCHOOL.startAge + random.between(0, 1.5),
+    age: player.age + random.between(0, 1.5),
     skill: SCHOOL.startSkill,
     health: clamp(random.normal(92, 4), 70, 100),
     motivation: clamp(random.normal(70, 8), 40, 95),
@@ -112,10 +117,25 @@ export function yearOfStudy(game) {
   return Math.floor((game.school?.termsDone ?? 0) / SCHOOL.terms.length) + 1;
 }
 
-/** A year-of-study gate: the weight a table in SCHOOL.yearWeights gives this year. */
+/** Whether the student is in grad school (a master's or a PhD). */
+export function inGradSchool(game) {
+  return Boolean(game.school) && game.school.level !== 'undergrad';
+}
+
+/**
+ * A year-of-study gate: the weight a table gives this year. Named tables
+ * come from the degree's own shifts (SCHOOL.yearWeights for undergrad,
+ * SCHOOL.gradYearWeights for grad school); a table another degree uses weighs 0.
+ */
 export function yearWeight(game, table) {
-  const weights = Array.isArray(table) ? table : SCHOOL.yearWeights[table];
+  const weights = Array.isArray(table) ? table : yearTables(game)[table];
+  if (!weights) return 0;
   return weights[Math.min(yearOfStudy(game), weights.length) - 1];
+}
+
+function yearTables(game) {
+  const level = game.school?.level ?? 'undergrad';
+  return level === 'undergrad' ? SCHOOL.yearWeights : SCHOOL.gradYearWeights[level];
 }
 
 /** The player's major. */
@@ -138,10 +158,34 @@ export function termLabel(game) {
   return `${termOf(game).name}, Year ${yearOfStudy(game)}`;
 }
 
+function degreeTerms(school) {
+  return SCHOOL.degreeYears[school.level] * SCHOOL.terms.length;
+}
+
 /** Whether the degree's terms are all done. */
 export function degreeComplete(game) {
   const school = game.school;
-  return Boolean(school) && school.termsDone >= SCHOOL.degreeYears[school.level] * SCHOOL.terms.length;
+  return Boolean(school) && school.termsDone >= degreeTerms(school);
+}
+
+/** Whether this is the degree's last term: it opens with graduation. */
+export function finalTerm(game) {
+  const school = game.school;
+  return Boolean(school) && school.termsDone === degreeTerms(school) - 1;
+}
+
+/** The card a term opens with, every time: graduation in the last term, else the summer choice. */
+export function openingSchoolCard(game) {
+  if (finalTerm(game)) return 'graduation';
+  return termOf(game).id === 'summer' ? 'summerChoice' : null;
+}
+
+/** Whether this term is graded: semesters (and summer courses) in the years that have coursework. */
+function termGraded(game) {
+  const school = game.school;
+  const term = termOf(game);
+  if (!term.semester && school.summer !== 'courses') return false;
+  return school.level === 'undergrad' || yearOfStudy(game) <= SCHOOL.grad.gradedYears[school.level];
 }
 
 /** The context a student's (or professor's) day runs under. */
@@ -220,9 +264,10 @@ export function closeTerm(game, report) {
   report.school = true;
   report.term = term.name;
   report.yearOfStudy = yearOfStudy(game);
-  report.termGpa = term.semester || school.summer === 'courses' ? gradeSemester(game) : null;
+  const graded = termGraded(game);
+  report.termGpa = graded ? gradeSemester(game) : null;
   report.gpa = school.gpa;
-  if (term.semester) checkStanding(game, report);
+  if (graded && term.semester) checkStanding(game, report);
   advanceResearch(game, report);
   updateDepartmentRelationships(game);
   clubSocial(game);
@@ -235,7 +280,7 @@ function gradeSemester(game) {
   const school = game.school;
   const random = game.random;
   const luck = () => Math.max(0.5, 1 + random.normal(0, SCHOOL.gradeLuck));
-  const own = game.player.quarter.core * (game.player.quarter.performanceMultiplier ?? 1) * luck();
+  const own = gradedWork(game) * (game.player.quarter.performanceMultiplier ?? 1) * luck();
   const classmates = school.people.filter((person) => person.role === 'classmate').map((person) => person.quarter.core * luck());
   const termGpa = Math.round(gradeFor(classPercentile(own, classmates)) * 100) / 100;
   school.termGpa = termGpa;
@@ -244,6 +289,12 @@ function gradeSemester(game) {
   school.gpa = Math.round(school.gradePoints / school.semesters * 100) / 100;
   record(game, 'termGrades', { gpa: termGpa, cumulative: school.gpa });
   return termGpa;
+}
+
+/** Study, plus lab research taken for credit. */
+function gradedWork(game) {
+  const quarter = game.player.quarter;
+  return quarter.core + (game.school.lab ? SCHOOL.researchCredit * quarter.citizenship : 0);
 }
 
 /** Where a score sits on the class curve, 0..1; the classmates sample the class. */
@@ -305,11 +356,17 @@ function checkStanding(game, report) {
   game.flags.scheduled.push({ id: 'probationMeeting', quarter: game.quarterIndex + 1, data: {} });
 }
 
+/** Whether the transcript shows a cumulative GPA near the probation line. */
+export function gradesSlipping(game) {
+  const gpa = game.school.gpa;
+  return gpa !== null && gpa < SCHOOL.probationGpa + SCHOOL.catchUpMargin;
+}
+
 /** Lab time moves the project; a full bar is a paper. */
 function advanceResearch(game, report) {
   const lab = game.school.lab;
   if (!lab) return;
-  lab.progress += game.player.quarter.citizenship * SCHOOL.researchRate;
+  lab.progress += game.player.quarter.citizenship * SCHOOL.researchRate * (SCHOOL.grad.researchRate[game.school.level] ?? 1);
   while (lab.progress >= 1) publishPaper(game, report);
 }
 
@@ -319,7 +376,8 @@ function publishPaper(game, report) {
   school.papers += 1;
   lab.progress -= 1;
   record(game, 'paper', { title: lab.project, area: lab.area });
-  report.notes.push(`Published: your paper on ${lab.project}. Your name is third of five, and it counts.`);
+  const byline = school.level === 'undergrad' ? 'Your name is third of five, and it counts.' : 'Your name is first.';
+  report.notes.push(`Published: your paper on ${lab.project}. ${byline}`);
   lab.project = game.random.pick(SCHOOL.labAreas[lab.area].projects);
 }
 
@@ -346,13 +404,15 @@ export function coldEmailChance(game, professor) {
 export function internshipChance(game) {
   const dials = SCHOOL.internship;
   const gpa = game.school.gpa ?? SCHOOL.coldEmail.assumedGpa;
-  const chance = yearWeight(game, dials.chanceByYear) + dials.perGpaPoint * (gpa - 3) + game.school.internshipBoost;
+  const byYear = inGradSchool(game) ? SCHOOL.grad.internshipChance : yearWeight(game, dials.chanceByYear);
+  const chance = byYear + dials.perGpaPoint * (gpa - 3) + game.school.internshipBoost;
   return clamp(chance, dials.floor, dials.cap);
 }
 
-/** Whether the summer can hold an internship: the year and the GPA. */
+/** Whether the summer can hold an internship: the year (any year in grad school) and the GPA. */
 export function internshipOpen(game) {
-  return yearOfStudy(game) >= SCHOOL.internship.fromYear && (game.school.gpa ?? 0) >= SCHOOL.internship.minGpa;
+  const year = inGradSchool(game) || yearOfStudy(game) >= SCHOOL.internship.fromYear;
+  return year && (game.school.gpa ?? SCHOOL.coldEmail.assumedGpa) >= SCHOOL.internship.minGpa;
 }
 
 /** Land an internship for this summer. */
@@ -398,10 +458,10 @@ function updateDepartmentRelationships(game) {
 /** A term's money: costs, the family's share, loans for the rest, any pay. */
 function payTerm(game, report) {
   const school = game.school;
-  const support = game.character.familySupport ?? 1;
   const phd = school.level === 'phd';
-  const cost = ((phd ? 0 : SCHOOL.tuitionPerYear) + SCHOOL.livingPerYear) / 4;
-  const pay = summerPay(school.summer) + (phd ? SCHOOL.phdStipendPerYear / 4 : 0);
+  const support = phd ? 0 : game.character.familySupport ?? 1;
+  const cost = yearlyCost(school.level) / 4;
+  const pay = summerPay(school) + (phd ? SCHOOL.phdStipendPerYear / 4 : 0);
   const owed = cost * (1 - support);
   const borrowed = Math.max(0, owed - pay);
   const loanInterest = studentLoanInterest(game);
@@ -416,54 +476,213 @@ function payTerm(game, report) {
   if (borrowed > 0 && school.termsDone % SCHOOL.terms.length === 0) report.notes.push(`Student loans: ${formatMoney(game.studentLoan)} owed so far.`);
 }
 
-function summerPay(summer) {
+/** A year at university: tuition and living, by degree. A PhD pays no tuition. */
+export function yearlyCost(level) {
+  if (level === 'phd') return SCHOOL.grad.phdLivingPerYear;
+  if (level === 'master') return SCHOOL.grad.masterTuitionPerYear + SCHOOL.livingPerYear;
+  return SCHOOL.tuitionPerYear + SCHOOL.livingPerYear;
+}
+
+function summerPay(school) {
+  const summer = school.summer;
   if (summer === 'internship') return SCHOOL.internshipPayPerTerm;
-  if (summer === 'research') return SCHOOL.summer.researchStipend;
+  if (summer === 'research') return school.level === 'phd' ? 0 : SCHOOL.summer.researchStipend;
   if (summer === 'job') return SCHOOL.summer.jobPay;
   return 0;
 }
 
-/** The employer tier a dropout can get: the industry's lowest-paying. */
-export function lowestTier(industryId) {
-  const tiers = Object.keys(TIER_MIX[industryId] ?? TIER_MIX.tech);
-  return tiers.reduce((lowest, tier) => (COMPANY_TIERS[tier].pay < COMPANY_TIERS[lowest].pay ? tier : lowest));
+
+// ── Grad school ────────────────────────────────────────────────────────
+
+/** The advisor: the professor who runs the student's lab, or the department's advisor. */
+export function advisorOf(game) {
+  const people = game.school.people;
+  return people.find((person) => person.id === game.school.lab?.professorId) ?? people.find((person) => person.role === 'advisor');
 }
 
 /**
- * After a term: a finished degree goes to the workforce; an expulsion goes
- * too, as a dropout at the lowest tier. Slice 3 turns both into cards.
+ * The chance a grad program admits the student: GPA above the median,
+ * papers (heavily, for a PhD), the advisor's letter, and an application
+ * sent in the fall of senior year rather than late.
+ */
+export function admissionChance(game, level) {
+  const dials = SCHOOL.admission;
+  const school = game.school;
+  const degree = dials[level];
+  const gpa = school.gpa ?? dials.medianGpa;
+  const letter = dials.perAdvisorRelationship * advisorOf(game).relationship;
+  const timing = school.gradApplied ? dials.appliedBonus : dials.lateApplication;
+  const chance = degree.base + degree.perGpaPoint * (gpa - dials.medianGpa) + degree.perPaper * school.papers + letter + timing;
+  return clamp(chance, dials.floor, dials.cap);
+}
+
+/** The chance of passing the PhD qualifying exam: skill and grades, more for months of study. */
+export function qualsChance(game, studied) {
+  const dials = SCHOOL.grad.quals;
+  const gpa = game.school.gpa ?? SCHOOL.admission.medianGpa;
+  const chance = dials.base + dials.perSkillPoint * (game.player.skill - 20) + dials.perGpaPoint * (gpa - SCHOOL.admission.medianGpa) + (studied ? dials.studyBonus : 0);
+  return clamp(chance, dials.floor, dials.cap);
+}
+
+/** The plan a grad student starts a year on: coursework first, research after. */
+export function gradPlan(game) {
+  const coursework = yearOfStudy(game) <= SCHOOL.grad.gradedYears[game.school.level];
+  return SCHOOL.grad.plans[coursework ? 'coursework' : 'research'];
+}
+
+/**
+ * Start grad school after a degree: the same department and professors, a
+ * new cohort of classmates, the terms counted from the start again, and a
+ * PhD student placed in a lab (the advisor's, unless they already have one).
+ */
+export function enterGradSchool(game, level) {
+  const school = game.school;
+  record(game, 'graduated', { level: school.level, gpa: school.gpa, choice: level, people: departmentMemory(school) });
+  school.degrees.push(degreeRecord(school));
+  Object.assign(school, {
+    level, termsDone: 0, semesters: 0, gradePoints: 0, gpa: null, termGpa: null, probation: 0,
+    summer: null, internshipBoost: 0, next: null, jobHunt: null, gradApplied: false, thesis: false, qualsPassed: false,
+  });
+  school.people = [...faculty(game), ...createClassmates(game.random, game.player)];
+  if (level === 'phd' && !school.lab) joinLab(game, school.people.find((person) => person.role === 'advisor'));
+  game.termDays = termOf(game).days;
+  game.player.plan = { ...game.player.plan, ...gradPlan(game) };
+}
+
+// ── Leaving school: the record and the first offers ────────────────────
+
+/** The fields a graduate can enter in the workforce: every industry but academia, which needs a PhD. */
+export function workforceFields() {
+  return Object.keys(INDUSTRIES).filter((id) => id !== 'academia');
+}
+
+/** The field a graduate starts in unless they choose: the one picked at the start, else the major's. */
+export function defaultField(game) {
+  const fields = workforceFields();
+  if (fields.includes(game.industry.id)) return game.industry.id;
+  return majorOf(game).industries.find((id) => fields.includes(id)) ?? 'tech';
+}
+
+/**
+ * What the student does when the degree ends, set by the graduation card or
+ * the screens: { path: 'workforce' | 'academia' | 'grad', industryId, level, startTier }.
+ */
+export function chooseNextStep(game, next) {
+  if (next.path === 'academia' && game.school.level !== 'phd') throw new Error('Only a PhD leads to academia.');
+  game.school.next = next;
+}
+
+function departmentMemory(school) {
+  return school.people.map((person) => ({ name: person.name, role: person.role, relationship: Math.round(person.relationship) }));
+}
+
+function degreeRecord(school) {
+  return { level: school.level, gpa: school.gpa, semesters: school.semesters, papers: school.papers };
+}
+
+/** The record employers see at the door: grades, internships, papers, the network, the job hunt. */
+export function recordOf(school, expelled = false) {
+  const people = school.people;
+  const network = people.length ? people.reduce((sum, person) => sum + person.relationship, 0) / people.length : 0;
+  return {
+    level: school.level, majorId: school.majorId, gpa: school.gpa, semesters: school.semesters,
+    expelled, internships: school.internships, papers: school.papers, clubs: school.clubs.length,
+    network: Math.round(network), jobHunt: school.jobHunt ?? null,
+  };
+}
+
+/** How far a record sits from the median graduate's, in offer steps' worth of points. */
+export function recordScore(record) {
+  const dials = SCHOOL.offers;
+  const median = dials.medianRecord;
+  return dials.perGpaPoint * ((record.gpa ?? median.gpa) - median.gpa)
+    + dials.perInternship * (record.internships - median.internships)
+    + dials.perPaper * (record.papers - median.papers)
+    + dials.perNetworkPoint * (record.network - median.network)
+    + (record.jobHunt === 'prepared' ? dials.preparedBonus : 0);
+}
+
+/** An industry's employer tiers, best-paying first. */
+function tiersByPay(industryId) {
+  return Object.keys(TIER_MIX[industryId] ?? TIER_MIX.tech).sort((a, b) => COMPANY_TIERS[b].pay - COMPANY_TIERS[a].pay);
+}
+
+/** The employer tier a dropout can get: the industry's lowest-paying. */
+export function lowestTier(industryId) {
+  const tiers = tiersByPay(industryId);
+  return tiers[tiers.length - 1];
+}
+
+/**
+ * The employer tiers on offer to a graduate with this record (a direct
+ * start is the median record). A strong record adds the best-paying tier, a
+ * weak one loses the next one too, and an expulsion leaves only the lowest.
+ */
+export function offeredTiers(industryId, record = SCHOOL.offers.medianRecord) {
+  const tiers = tiersByPay(industryId);
+  if (record.expelled) return [tiers[tiers.length - 1]];
+  const score = recordScore(record);
+  const skipped = score >= SCHOOL.offers.strongScore ? 0 : score <= SCHOOL.offers.weakScore ? 2 : 1;
+  return tiers.slice(Math.min(skipped, tiers.length - 1));
+}
+
+/** One of the offered tiers: the one asked for if it is on offer, else drawn by the industry's mix. */
+function pickOfferedTier(random, industryId, offered, wanted) {
+  if (wanted && offered.includes(wanted)) return wanted;
+  const mix = TIER_MIX[industryId] ?? TIER_MIX.tech;
+  return random.weighted(offered, (tier) => mix[tier] ?? 1);
+}
+
+/**
+ * After a term: an expulsion hands off at once, as a dropout at the lowest
+ * tier, and the expulsion card follows in the first quarter of work. A
+ * finished degree goes where the graduation card sent it: grad school, the
+ * workforce, or (after a PhD) academia.
  */
 export function leaveSchoolIfDone(game, report) {
   if (!game.school) return;
-  if (game.school.expelled) graduate(game, 'dropout', { startTier: lowestTier(game.industry.id) });
-  else if (degreeComplete(game)) {
-    report.graduated = true;
-    graduate(game, 'workforce');
+  if (game.school.expelled) {
+    graduate(game, 'dropout', { industryId: defaultField(game) });
+    game.flags.scheduled.push({ id: 'expelled', quarter: game.quarterIndex, data: {} });
+    return;
   }
+  if (!degreeComplete(game)) return;
+  report.graduated = true;
+  const next = game.school.next ?? { path: 'workforce' };
+  if (next.path === 'grad') enterGradSchool(game, next.level);
+  else graduate(game, next.path, next);
 }
 
 /**
- * Leave school. 'workforce' starts the career at this age, keeping the
- * person (stats, health, savings and debt, family, journal, calendar). The
- * department stays only as a memory in the journal. 'dropout' does the
- * same after an expulsion. Grad school comes later.
+ * Leave school for work. 'workforce' starts the career at this age in the
+ * chosen field, keeping the person (stats, health, savings and debt, family,
+ * journal, calendar); 'academia' (after a PhD) starts as a postdoc;
+ * 'dropout' follows an expulsion. The record picks the employer tiers on
+ * offer, once; the department stays only as a memory in the journal.
  *
  * Args:
  *   game: a game in the school stage
- *   choice: 'workforce' or 'dropout'
- *   options: { industryId, startTier } to override the ones chosen at the start
+ *   choice: 'workforce', 'academia' or 'dropout'
+ *   options: { industryId, startTier } — the field, and the tier wanted if it is on offer
  */
-export function graduate(game, choice = 'workforce', options = {}) {
+export function graduate(game, choice = 'workforce', { industryId = null, startTier = null } = {}) {
   const school = game.school;
-  game.schoolRecord = {
-    level: school.level, majorId: school.majorId, gpa: school.gpa, semesters: school.semesters,
-    expelled: choice === 'dropout', internships: school.internships, papers: school.papers, clubs: school.clubs.length,
-  };
-  record(game, choice === 'dropout' ? 'expelled' : 'graduated', {
-    level: school.level, gpa: school.gpa, choice,
-    people: school.people.map((person) => ({ name: person.name, role: person.role, relationship: Math.round(person.relationship) })),
-  });
+  if (choice === 'academia' && school.level !== 'phd') throw new Error('Only a PhD leads to academia.');
+  const field = choice === 'academia' ? 'academia' : workforceFields().includes(industryId) ? industryId : defaultField(game);
+  const schoolRecord = recordOf(school, choice === 'dropout');
+  const offers = offeredTiers(field, schoolRecord);
+  game.schoolRecord = { ...schoolRecord, degrees: [...school.degrees, degreeRecord(school)], choice, industryId: field, offers };
+  record(game, choice === 'dropout' ? 'expelled' : 'graduated', { level: school.level, gpa: school.gpa, choice, people: departmentMemory(school) });
   game.school = null;
   game.player.readiness = 0;
-  startCareerStage(game, options);
+  startCareerStage(game, { industryId: field, startTier: pickOfferedTier(game.random, field, offers, startTier ?? game.startTier) });
+}
+
+/** After an expulsion, look for the first job in another field: still the lowest tier. */
+export function restartInField(game, industryId) {
+  if (industryId === game.industry.id) return;
+  const handOff = (entry) => entry.quarter === game.quarterIndex && (entry.kind === 'joined' || entry.kind === 'sirField');
+  game.journal = game.journal.filter((entry) => !handOff(entry));
+  game.schoolRecord = { ...game.schoolRecord, industryId, offers: [lowestTier(industryId)] };
+  startCareerStage(game, { industryId, startTier: lowestTier(industryId) });
 }

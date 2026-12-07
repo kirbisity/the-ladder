@@ -5,12 +5,13 @@
 // apply to grad school. Grades feel a card through the term's
 // performanceMultiplier (scaleQuarter), which gradeSemester reads.
 
-import { SCHOOL } from '../../config.js';
+import { SCHOOL, INDUSTRIES, COMPANY_TIERS } from '../../config.js';
 import { spend, scaleQuarter, bumpRelationship, setPlan, formatMoney, clamp, record } from './helpers.js';
 import { bumpSocial } from '../family.js';
 import {
   termOf, yearOfStudy, yearWeight, majorOf, majorFits, faculty, coldEmailChance, internshipChance, internshipOpen,
-  startInternship, joinLab, joinClub, clubName,
+  startInternship, joinLab, joinClub, clubName, inGradSchool, advisorOf, admissionChance, qualsChance,
+  workforceFields, defaultField, chooseNextStep, restartInField, lowestTier,
 } from '../school.js';
 
 const termIs = (game, id) => termOf(game).id === id;
@@ -23,8 +24,13 @@ const professorName = (person) => `Professor ${surname(person)}`;
 const firstName = (person) => person.name.split(' ')[0];
 const areaName = (area) => SCHOOL.labAreas[area]?.name ?? 'their field';
 
-/** A card weight that is zero outside school. */
-const inSchool = (weigh) => (game) => (game.school ? weigh(game) : 0);
+/** A card weight that is zero outside school, or outside the degrees named. */
+const atLevels = (levels) => (weigh) => (game) => (game.school && levels.includes(game.school.level) ? weigh(game) : 0);
+const inSchool = atLevels(['undergrad', 'master', 'phd']);
+const inUndergrad = atLevels(['undergrad']);
+const inGrad = atLevels(['master', 'phd']);
+/** Whether the student is taking classes: every undergraduate year, and grad school's coursework years. */
+const inClass = (game) => !inGradSchool(game) || yearOfStudy(game) <= SCHOOL.grad.gradedYears[game.school.level];
 
 function bumpAll(game, people, amount) {
   for (const person of people) bumpRelationship(person, amount, game);
@@ -46,46 +52,153 @@ function summerJob(game, why) {
   return `${why} You spend the summer at a frozen-yogurt counter for ${formatMoney(SCHOOL.summer.jobPay)}. You learn a lot about people.`;
 }
 
+const summerCourses = {
+  label: `Take summer courses (${formatMoney(SCHOOL.summer.coursesCost)})`, tag: 'safe', apply: (game) => {
+    spend(game, SCHOOL.summer.coursesCost);
+    setSummer(game, 'courses');
+    return 'Two classes in eight weeks, in a half-empty lecture hall with the air conditioning on full.';
+  },
+};
+
+const summerInternship = {
+  label: 'Apply for internships', tag: 'ambitious', available: internshipOpen, apply: (game, data, random) => {
+    const chance = internshipChance(game);
+    if (!random.chance(chance)) return summerJob(game, `Forty applications, three phone screens, no offer. (${Math.round(chance * 100)}% chance.)`);
+    startInternship(game);
+    setSummer(game, 'internship');
+    return `An offer: a paid summer internship, ${formatMoney(SCHOOL.internshipPayPerTerm)} after tax, and a badge with your photo on it. (${Math.round(chance * 100)}% chance.)`;
+  },
+};
+
+const summerResearch = (game, tag) => ({
+  label: game.school.lab ? 'Research full time in the lab' : 'Apply to a summer research program', tag,
+  available: (innerGame) => Boolean(innerGame.school.lab) || yearOfStudy(innerGame) >= SCHOOL.summer.researchFromYear,
+  apply: (innerGame, data, random) => {
+    if (innerGame.school.lab) {
+      setSummer(innerGame, 'research');
+      const pay = innerGame.school.level === 'phd' ? 'your stipend' : `a ${formatMoney(SCHOOL.summer.researchStipend)} stipend`;
+      return `Full days on ${innerGame.school.lab.project}, ${pay}, and a desk by the broken centrifuge.`;
+    }
+    const professor = likelyProfessor(innerGame, random);
+    const chance = clamp(coldEmailChance(innerGame, professor) + SCHOOL.summer.programBonus, 0, SCHOOL.coldEmail.cap);
+    if (!random.chance(chance)) return summerJob(innerGame, `The program takes twelve students from four hundred. You are not one of them. (${Math.round(chance * 100)}% chance.)`);
+    joinLab(innerGame, professor);
+    setSummer(innerGame, 'research');
+    return `${professorName(professor)} takes you for the summer in ${areaName(professor.area)}. Your project: ${innerGame.school.lab.project}. (${Math.round(chance * 100)}% chance.)`;
+  },
+});
+
+const summerBreak = {
+  label: 'Take a real break', tag: 'rest', apply: (game) => {
+    game.player.motivation += SCHOOL.summer.breakMotivation;
+    game.player.health += 3;
+    setSummer(game, 'break');
+    return 'Home, old friends, long afternoons. You read a novel nobody assigned.';
+  },
+};
+
 const SUMMER_CHOICE = {
   id: 'summerChoice',
   category: 'arc',
   scope: 'school',
   title: 'The summer',
   text: (game) => `Ten weeks with no classes. Year ${yearOfStudy(game)}, cumulative GPA ${game.school.gpa?.toFixed(2) ?? 'not yet'}. Everyone on your floor has a plan, or says they do.`,
-  choices: (game) => [
-    { label: `Take summer courses (${formatMoney(SCHOOL.summer.coursesCost)})`, tag: 'safe', apply: (innerGame) => {
-      spend(innerGame, SCHOOL.summer.coursesCost);
-      setSummer(innerGame, 'courses');
-      return 'Two classes in eight weeks, in a half-empty lecture hall with the air conditioning on full.';
-    } },
-    { label: 'Apply for internships', tag: 'ambitious', available: internshipOpen, apply: (innerGame, data, random) => {
-      const chance = internshipChance(innerGame);
-      if (!random.chance(chance)) return summerJob(innerGame, `Forty applications, three phone screens, no offer. (${Math.round(chance * 100)}% chance.)`);
-      startInternship(innerGame);
-      setSummer(innerGame, 'internship');
-      return `An offer: a paid summer internship, ${formatMoney(SCHOOL.internshipPayPerTerm)} after tax, and a badge with your photo on it. (${Math.round(chance * 100)}% chance.)`;
-    } },
-    { label: game.school.lab ? 'Research full time in the lab' : 'Apply to a summer research program', tag: 'bold',
-      available: (innerGame) => Boolean(innerGame.school.lab) || yearOfStudy(innerGame) >= SCHOOL.summer.researchFromYear,
-      apply: (innerGame, data, random) => {
-        if (innerGame.school.lab) {
-          setSummer(innerGame, 'research');
-          return `Full days on ${innerGame.school.lab.project}, a ${formatMoney(SCHOOL.summer.researchStipend)} stipend, and a desk by the broken centrifuge.`;
-        }
-        const professor = likelyProfessor(innerGame, random);
-        const chance = clamp(coldEmailChance(innerGame, professor) + SCHOOL.summer.programBonus, 0, SCHOOL.coldEmail.cap);
-        if (!random.chance(chance)) return summerJob(innerGame, `The program takes twelve students from four hundred. You are not one of them. (${Math.round(chance * 100)}% chance.)`);
-        joinLab(innerGame, professor);
-        setSummer(innerGame, 'research');
-        return `${professorName(professor)} takes you for the summer in ${areaName(professor.area)}. Your project: ${innerGame.school.lab.project}. (${Math.round(chance * 100)}% chance.)`;
-      } },
-    { label: 'Take a real break', tag: 'rest', apply: (innerGame) => {
-      innerGame.player.motivation += SCHOOL.summer.breakMotivation;
-      innerGame.player.health += 3;
-      setSummer(innerGame, 'break');
-      return 'Home, old friends, long afternoons. You read a novel nobody assigned.';
-    } },
-  ],
+  // A PhD student's summer is the lab's by default; everyone else's starts with courses.
+  choices: (game) => (game.school.level === 'phd'
+    ? [summerResearch(game, 'safe'), summerInternship, summerBreak]
+    : [summerCourses, summerInternship, summerResearch(game, 'bold'), summerBreak]),
+};
+
+const DEGREE_NAMES = { undergrad: 'bachelor\'s degree', master: 'master\'s', phd: 'PhD' };
+const fieldName = (id) => INDUSTRIES[id].name;
+const COMPANY_TIER_NAMES = Object.fromEntries(Object.entries(COMPANY_TIERS).map(([id, tier]) => [id, tier.name]));
+const percent = (chance) => `${Math.round(chance * 100)}%`;
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** The workforce fields, the default one first. */
+function fieldsInOrder(game) {
+  const first = defaultField(game);
+  return [first, ...workforceFields().filter((id) => id !== first)];
+}
+
+function workChoice(game, industryId, index) {
+  return {
+    label: `Start work in ${fieldName(industryId)}`, tag: index === 0 ? 'safe' : 'bold', field: industryId,
+    apply: (innerGame) => {
+      chooseNextStep(innerGame, { path: 'workforce', industryId });
+      return `You sign for a job in ${fieldName(industryId).toLowerCase()}, starting in the fall. The summer is yours.`;
+    },
+  };
+}
+
+function gradChoice(game, level, years, tag) {
+  const chance = admissionChance(game, level);
+  return {
+    label: `Apply for a ${DEGREE_NAMES[level]} (${years} years, ${percent(chance)} chance)`, tag, level,
+    apply: (innerGame, data, random) => {
+      if (random.chance(chance)) {
+        chooseNextStep(innerGame, { path: 'grad', level });
+        record(innerGame, 'admitted', { level });
+        return `An email with "Congratulations" in the subject line. You start the ${DEGREE_NAMES[level]} in the fall.`;
+      }
+      const industryId = defaultField(innerGame);
+      chooseNextStep(innerGame, { path: 'workforce', industryId });
+      return `Rejections, one waitlist that goes nowhere. You take a job in ${fieldName(industryId).toLowerCase()} for the fall instead.`;
+    },
+  };
+}
+
+const postdocChoice = {
+  label: 'Stay in academia: a postdoc', tag: 'ambitious', path: 'academia',
+  apply: (game) => {
+    chooseNextStep(game, { path: 'academia' });
+    return 'A three-year postdoc, a desk in someone else\'s lab, and the academic job market waiting at the end of it.';
+  },
+};
+
+function graduationText(game) {
+  const school = game.school;
+  const record = `a cumulative GPA of ${school.gpa?.toFixed(2) ?? 'no grades'}, ${plural(school.papers, 'paper')} and ${plural(school.internships, 'internship')}`;
+  if (school.level === 'phd') return `Dr. ${surname(game.player)}. Five years, ${record}, and a thesis nobody outside your committee will read. Your advisor shakes your hand and means it. What now?`;
+  if (school.level === 'master') return `A master's in ${majorOf(game).name}: two fast years, ${record}. A smaller ceremony, a bigger loan. Time to work.`;
+  return `Caps in the air. A ${majorOf(game).name} degree, ${record}. Your family is in the third row with a sign. What comes next?`;
+}
+
+/**
+ * Graduation, in the degree's last term: the congratulations, then the
+ * choice. Work in a field (the default one first), grad school after a
+ * bachelor's (admission is a roll on the record), or a postdoc after a PhD.
+ * A master's cannot roll into a PhD.
+ */
+const GRADUATION = {
+  id: 'graduation',
+  category: 'arc',
+  scope: 'school',
+  title: 'Commencement',
+  text: graduationText,
+  choices: (game) => {
+    const work = fieldsInOrder(game).map((id, index) => workChoice(game, id, index));
+    if (game.school.level === 'undergrad') return [...work, gradChoice(game, 'master', SCHOOL.degreeYears.master, 'ambitious'), gradChoice(game, 'phd', SCHOOL.degreeYears.phd, 'bold')];
+    if (game.school.level === 'phd') return [...work, postdocChoice];
+    return work;
+  },
+};
+
+/** After an expulsion, in the first quarter of work: the job a dropout can get, in any field. */
+const EXPELLED = {
+  id: 'expelled',
+  category: 'arc',
+  scope: 'any',
+  title: 'Without a degree',
+  text: (game) => `The letter from the dean is two paragraphs long. You clear out your room in an afternoon. The jobs that will take you are the ones that ask least: a ${(game.org?.tier ? COMPANY_TIER_NAMES[game.org.tier] : 'small').toLowerCase()} employer, the bottom rung. It is a start.`,
+  choices: (game) => [game.industry.id, ...workforceFields().filter((id) => id !== game.industry.id)].map((industryId, index) => ({
+    label: index === 0 ? `Take the job in ${fieldName(industryId)}` : `Look for work in ${fieldName(industryId)} instead`,
+    tag: index === 0 ? 'safe' : 'bold',
+    apply: (innerGame) => {
+      restartInField(innerGame, industryId);
+      return index === 0 ? 'You take it. Everyone starts somewhere.' : `A few weeks of applications, and a ${lowestTier(industryId) === 'startup' ? 'startup' : 'steady firm'} in ${fieldName(industryId).toLowerCase()} says yes.`;
+    },
+  })),
 };
 
 const PROBATION_MEETING = {
@@ -114,7 +227,7 @@ const OPENING = [
   {
     id: 'orientation',
     title: 'Orientation week',
-    weight: inSchool((game) => yearWeight(game, 'settling') * (termIs(game, 'fall') || termIs(game, 'spring') ? 1 : 0.3)),
+    weight: inUndergrad((game) => yearWeight(game, 'settling') * (termIs(game, 'fall') || termIs(game, 'spring') ? 1 : 0.3)),
     text: 'Icebreakers, a campus tour, a talk on consent, and a free T-shirt in a size nobody is.',
     choices: [
       { label: 'Go to everything', tag: 'kind', apply: (game) => {
@@ -131,7 +244,7 @@ const OPENING = [
   {
     id: 'clubFair',
     title: 'The club fair',
-    weight: inSchool((game) => (game.school.clubs.length < SCHOOL.maxClubs && semester(game) ? yearWeight(game, 'clubs') : 0)),
+    weight: inUndergrad((game) => (game.school.clubs.length < SCHOOL.maxClubs && semester(game) ? yearWeight(game, 'clubs') : 0)),
     onDraw: (game, random) => {
       const open = SCHOOL.clubs.filter((club) => !game.school.clubs.includes(club.id));
       const first = random.pick(open);
@@ -154,7 +267,7 @@ const OPENING = [
   {
     id: 'firstMidterm',
     title: 'The first midterm',
-    weight: inSchool((game) => (semester(game) ? yearWeight(game, 'settling') : 0)),
+    weight: inUndergrad((game) => (semester(game) ? yearWeight(game, 'settling') : 0)),
     text: 'A 64. The curve is generous, the TA says. High school did not prepare you for this, and everyone else seems fine.',
     choices: [
       { label: 'Change how you study', tag: 'ambitious', apply: (game) => {
@@ -171,7 +284,7 @@ const OPENING = [
   {
     id: 'officeHours',
     title: 'Office hours',
-    weight: inSchool((game) => (semester(game) ? 1 + yearWeight(game, 'settling') * 0.3 : 0)),
+    weight: inSchool((game) => (inClass(game) && semester(game) ? 1 + yearWeight(game, 'settling') * 0.3 : 0)),
     onDraw: (game, random) => ({ professorId: random.pick(faculty(game)).id }),
     text: (game, data) => {
       const professor = personById(game, data.professorId);
@@ -190,7 +303,7 @@ const OPENING = [
   {
     id: 'groupProject',
     title: 'The group project',
-    weight: inSchool((game) => (semester(game) ? 1 : 0)),
+    weight: inSchool((game) => (inClass(game) && semester(game) ? 1 : 0)),
     onDraw: (game, random) => ({ slackerId: random.pick(classmates(game)).id }),
     text: (game, data) => `A four-person project, half the grade. ${firstName(personById(game, data.slackerId))} has replied to nothing since the kickoff, which was also over text.`,
     choices: (game, data) => [
@@ -218,7 +331,7 @@ const OPENING = [
   {
     id: 'answerKey',
     title: 'The answer key',
-    weight: inSchool((game) => (semester(game) ? 0.6 : 0)),
+    weight: inSchool((game) => (inClass(game) && semester(game) ? 0.6 : 0)),
     text: 'Someone in the group chat has the answers to Friday\'s exam. A screenshot, no questions asked, twenty dollars on Venmo.',
     choices: [
       { label: 'Delete the message', tag: 'safe', apply: () => 'You study the old way. Some of your friends do not.' },
@@ -239,7 +352,7 @@ const OPENING = [
   {
     id: 'textbook',
     title: 'The textbook',
-    weight: inSchool((game) => (semester(game) ? yearWeight(game, [1.5, 1, 0.5, 0.3]) : 0)),
+    weight: inSchool((game) => (inClass(game) && semester(game) ? yearWeight(game, [1.5, 1, 0.5, 0.3]) : 0)),
     text: 'The required textbook is $310, eleventh edition. The tenth is $9 used and has the same problems in a different order.',
     choices: [
       { label: 'Buy the new edition', tag: 'safe', apply: (game) => `${spend(game, 310)}, and an access code that expires in May.` },
@@ -257,7 +370,7 @@ const OPENING = [
   {
     id: 'campusJob',
     title: 'A campus job',
-    weight: inSchool((game) => (semester(game) ? 0.8 + (1 - (game.character.familySupport ?? 1)) : 0)),
+    weight: inUndergrad((game) => (semester(game) ? 0.8 + (1 - (game.character.familySupport ?? 1)) : 0)),
     text: 'The library wants a desk assistant, ten hours a week, $15 an hour. You could do readings at the desk, in theory.',
     choices: [
       { label: 'Take it', tag: 'safe', apply: (game) => {
@@ -272,7 +385,7 @@ const OPENING = [
   {
     id: 'gradeDispute',
     title: 'The B-minus',
-    weight: inSchool((game) => (semester(game) && game.school.termGpa !== null && game.school.termGpa < 3.4 ? 1 : 0)),
+    weight: inUndergrad((game) => (semester(game) && game.school.termGpa !== null && game.school.termGpa < 3.4 ? 1 : 0)),
     text: 'A B-minus on the final paper, with one comment: "Fine." You read your paper again. It was better than fine.',
     choices: [
       { label: 'Ask for a regrade', tag: 'bold', apply: (game, data, random) => {
@@ -292,7 +405,7 @@ const OPENING = [
   {
     id: 'majorDoubt',
     title: 'The wrong major?',
-    weight: inSchool((game) => (semester(game) ? yearWeight(game, [0.6, 0.8, 0.1, 0]) : 0)),
+    weight: inUndergrad((game) => (semester(game) ? yearWeight(game, [0.6, 0.8, 0.1, 0]) : 0)),
     onDraw: (game, random) => ({ otherId: random.pick(Object.keys(SCHOOL.majors).filter((id) => id !== game.school.majorId)) }),
     text: (game, data) => `An elective in ${SCHOOL.majors[data.otherId].name} is the best class you have taken. Your ${majorOf(game).name} classes feel like homework, which they are.`,
     choices: (game, data) => [
@@ -309,7 +422,7 @@ const OPENING = [
   {
     id: 'careerFair',
     title: 'The career fair',
-    weight: inSchool((game) => (semester(game) ? yearWeight(game, 'recruiting') : 0)),
+    weight: inUndergrad((game) => (semester(game) ? yearWeight(game, 'recruiting') : 0)),
     text: (game) => `The gym is full of booths and borrowed blazers. Recruiters scan badges and hand out tote bags. You are a ${['', 'freshman', 'sophomore', 'junior', 'senior'][Math.min(yearOfStudy(game), 4)]}.`,
     choices: [
       { label: 'Go with a printed résumé and a pitch', tag: 'ambitious', apply: (game) => {
@@ -355,7 +468,7 @@ const OPENING = [
     title: 'Grading for money',
     weight: inSchool((game) => (semester(game) && yearOfStudy(game) >= 2 && gpaOf(game) >= 3.3 ? 0.8 : 0)),
     onDraw: (game, random) => ({ professorId: random.pick(faculty(game)).id }),
-    text: (game, data) => `${professorName(personById(game, data.professorId))} needs an undergraduate grader for the intro course: $2,000 a term and a stack of a hundred problem sets a week.`,
+    text: (game, data) => `${professorName(personById(game, data.professorId))} needs ${inGradSchool(game) ? 'a teaching assistant' : 'an undergraduate grader'} for the intro course: $2,000 a term and a stack of a hundred problem sets a week.`,
     choices: (game, data) => [
       { label: 'Take it', tag: 'ambitious', apply: (innerGame) => {
         innerGame.savings += 2000;
@@ -371,7 +484,7 @@ const OPENING = [
   {
     id: 'clubLead',
     title: 'Running for club president',
-    weight: inSchool((game) => (game.school.clubs.length && semester(game) && yearOfStudy(game) >= 2 ? 0.9 : 0)),
+    weight: inUndergrad((game) => (game.school.clubs.length && semester(game) && yearOfStudy(game) >= 2 ? 0.9 : 0)),
     text: (game) => `The president of ${clubName(game.school.clubs[0])} is graduating and wants you to run. Nobody else wants it, which is how most elections go.`,
     choices: [
       { label: 'Run', tag: 'ambitious', apply: (game) => {
@@ -387,7 +500,7 @@ const OPENING = [
   {
     id: 'competition',
     title: 'The competition',
-    weight: inSchool((game) => (semester(game) && yearOfStudy(game) >= 2 ? 0.8 : 0)),
+    weight: inUndergrad((game) => (semester(game) && yearOfStudy(game) >= 2 ? 0.8 : 0)),
     text: (game) => ({
       computerScience: 'A 36-hour hackathon, sponsored by three companies whose recruiters walk the room.',
       economics: 'A case competition: a real company\'s pricing problem, a weekend, and partners from a consulting firm judging.',
@@ -414,7 +527,7 @@ const OPENING = [
   {
     id: 'studyAbroad',
     title: 'A semester abroad',
-    weight: inSchool((game) => (termIs(game, 'fall') && [2, 3].includes(yearOfStudy(game)) ? 0.5 : 0)),
+    weight: inUndergrad((game) => (termIs(game, 'fall') && [2, 3].includes(yearOfStudy(game)) ? 0.5 : 0)),
     text: 'The study-abroad office has a spring place in Edinburgh, or Barcelona, or Kyoto. The credits transfer, mostly. The flights do not pay for themselves.',
     choices: [
       { label: 'Apply and go', tag: 'bold', apply: (game) => {
@@ -467,7 +580,7 @@ const OPENING = [
   {
     id: 'jobHunt',
     title: 'Recruiting season',
-    weight: inSchool((game) => (semester(game) ? yearWeight(game, 'senior') * (yearOfStudy(game) >= 4 ? 1 : 0) : 0)),
+    weight: inUndergrad((game) => (semester(game) ? yearWeight(game, 'senior') * (yearOfStudy(game) >= 4 ? 1 : 0) : 0)),
     text: 'Every senior you know is doing practice interviews in the library basement. Offers start going out in October, and you hear about each one.',
     choices: [
       { label: 'Treat it like a fifth class', tag: 'ambitious', apply: (game) => {
@@ -485,7 +598,7 @@ const OPENING = [
   {
     id: 'gradApplications',
     title: 'Grad school applications',
-    weight: inSchool((game) => (termIs(game, 'fall') ? yearWeight(game, 'senior') * (yearOfStudy(game) >= 4 ? 1 : 0) : 0)),
+    weight: inUndergrad((game) => (termIs(game, 'fall') ? yearWeight(game, 'senior') * (yearOfStudy(game) >= 4 ? 1 : 0) : 0)),
     text: (game) => {
       const advisor = game.school.people.find((person) => person.role === 'advisor');
       return `Applications are due December 15th: a statement of purpose, $95 a school, and three letters. ${professorName(advisor)} has agreed to write one, if you send a reminder.`;
@@ -504,7 +617,7 @@ const OPENING = [
   {
     id: 'senioritis',
     title: 'Senioritis',
-    weight: inSchool((game) => (termIs(game, 'spring') && yearOfStudy(game) >= 4 ? 2 : 0)),
+    weight: inUndergrad((game) => (termIs(game, 'spring') && yearOfStudy(game) >= 4 ? 2 : 0)),
     text: 'Final semester. The weather is good, the grades barely matter now, and everyone is on the lawn.',
     choices: [
       { label: 'Coast and enjoy it', tag: 'rest', apply: (game) => {
@@ -522,7 +635,7 @@ const OPENING = [
   {
     id: 'seniorThesis',
     title: 'A senior thesis',
-    weight: inSchool((game) => (termIs(game, 'fall') && yearOfStudy(game) >= 4 ? 1.2 : 0)),
+    weight: inUndergrad((game) => (termIs(game, 'fall') && yearOfStudy(game) >= 4 ? 1.2 : 0)),
     text: (game) => {
       const advisor = game.school.people.find((person) => person.role === 'advisor');
       return `${professorName(advisor)} asks whether you will write a senior thesis: a year, sixty pages, and honours if it is good.`;
@@ -604,7 +717,7 @@ const MIDTERM = [
   {
     id: 'roommate',
     title: 'The roommate',
-    weight: inSchool((game) => yearWeight(game, 'settling') * 0.8),
+    weight: inUndergrad((game) => yearWeight(game, 'settling') * 0.8),
     text: 'Your roommate practises the trombone at 7 AM and has a girlfriend who lives in your room, functionally.',
     choices: [
       { label: 'Have the conversation', tag: 'bold', apply: (game, data, random) => {
@@ -624,7 +737,7 @@ const MIDTERM = [
   {
     id: 'homesick',
     title: 'Homesick',
-    weight: inSchool((game) => (semester(game) ? yearWeight(game, [1.5, 0.3, 0, 0]) : 0)),
+    weight: inUndergrad((game) => (semester(game) ? yearWeight(game, [1.5, 0.3, 0, 0]) : 0)),
     text: 'Everyone else seems to have found their people already. You eat dinner looking at your phone.',
     choices: [
       { label: 'Call home', tag: 'kind', apply: (game) => {
@@ -641,7 +754,7 @@ const MIDTERM = [
   {
     id: 'diningHall',
     title: 'The dining hall',
-    weight: inSchool((game) => yearWeight(game, [1.2, 0.8, 0.2, 0.2])),
+    weight: inUndergrad((game) => yearWeight(game, [1.2, 0.8, 0.2, 0.2])),
     text: 'Unlimited soft-serve, pizza at every meal, and a salad bar nobody trusts. Your jeans have opinions.',
     choices: [
       { label: 'Start going to the gym', tag: 'safe', apply: (game) => {
@@ -696,7 +809,7 @@ const MIDTERM = [
   {
     id: 'finalsWeek',
     title: 'Finals week',
-    weight: inSchool((game) => (semester(game) ? 1 : 0)),
+    weight: inSchool((game) => (inClass(game) && semester(game) ? 1 : 0)),
     text: 'Five exams in six days. You are sleeping four hours a night and the counselling centre has walk-in hours.',
     choices: [
       { label: 'Walk in', tag: 'rest', apply: (game) => {
@@ -714,7 +827,7 @@ const MIDTERM = [
   {
     id: 'studyGroup',
     title: 'The study group',
-    weight: inSchool((game) => (semester(game) ? yearWeight(game, [1.2, 1, 0.7, 0.4]) : 0)),
+    weight: inSchool((game) => (inClass(game) && semester(game) ? yearWeight(game, [1.2, 1, 0.7, 0.4]) : 0)),
     text: 'Three classmates are starting a study group for the hardest class this term. Sundays, the fourth floor of the library.',
     choices: [
       { label: 'Join', tag: 'kind', apply: (game) => {
@@ -727,8 +840,128 @@ const MIDTERM = [
   },
 ].map((card) => ({ ...card, timing: 'life' }));
 
+/** Grad school's own cards: coursework, quals, the advisor, the thesis, conferences. */
+const GRAD = [
+  {
+    id: 'gradCoursework',
+    title: 'The first-year sequence',
+    weight: inGrad((game) => (semester(game) ? yearWeight(game, 'coursework') : 0)),
+    text: 'Three courses everyone calls the hardest of their life, a problem set due every Friday, and a cohort that already knows more than you.',
+    choices: [
+      { label: 'Do every problem yourself', tag: 'ambitious', apply: (game) => {
+        scaleQuarter(game, 1.06);
+        game.player.health -= 2;
+        game.player.skill = clamp(game.player.skill + 1, 0, 100);
+        return 'Thursday nights until two. By December the proofs start to feel like yours.';
+      } },
+      { label: 'Split the problem sets with your cohort', tag: 'kind', apply: (game) => {
+        bumpAll(game, classmates(game), 5);
+        scaleQuarter(game, 1.02);
+        return 'A whiteboard, takeout, and four people who will be your friends for life.';
+      } },
+    ],
+  },
+  {
+    id: 'qualifyingExam',
+    title: 'The qualifying exam',
+    weight: inGrad((game) => (game.school.level === 'phd' && !game.school.qualsPassed && semester(game) ? yearWeight(game, 'quals') : 0)),
+    text: 'Three hours at a whiteboard in front of four professors, on anything in the field. Pass, and you are a PhD candidate. Fail, and you sit it again next term.',
+    choices: (game) => [
+      { label: `Study for months (${percent(qualsChance(game, true))} chance)`, tag: 'safe', apply: (innerGame, data, random) => {
+        innerGame.player.health -= 2;
+        innerGame.player.motivation -= 2;
+        return sitQuals(innerGame, random, true);
+      } },
+      { label: `Walk in on what you know (${percent(qualsChance(game, false))} chance)`, tag: 'bold', apply: (innerGame, data, random) => sitQuals(innerGame, random, false) },
+    ],
+  },
+  {
+    id: 'advisorTrouble',
+    title: 'Your advisor',
+    weight: inGrad((game) => (game.school.lab && semester(game) ? yearWeight(game, 'research') * (advisorOf(game).relationship < 10 ? 1.5 : 0.5) : 0)),
+    text: (game) => `${professorName(advisorOf(game))} has not answered an email in three weeks, then replies at 1 AM in one line: "Let's discuss your progress."`,
+    choices: (game) => [
+      { label: 'Ask for a real meeting and a plan', tag: 'kind', apply: (innerGame) => {
+        bumpRelationship(advisorOf(innerGame), 10, innerGame);
+        nudgeProgress(innerGame, 0.05);
+        return 'An hour, a whiteboard, three milestones. It is the most useful meeting of your year.';
+      } },
+      { label: 'Keep your head down and produce', tag: 'safe', apply: (innerGame) => {
+        innerGame.player.motivation -= 4;
+        nudgeProgress(innerGame, 0.08);
+        return 'You send results instead of questions. The replies get faster.';
+      } },
+      { label: 'Switch advisors', tag: 'bold', available: (innerGame) => otherFaculty(innerGame).length > 0, apply: (innerGame, data, random) => {
+        const professor = random.pick(otherFaculty(innerGame));
+        const lab = innerGame.school.lab;
+        innerGame.school.lab = { professorId: professor.id, area: professor.area, project: random.pick(SCHOOL.labAreas[professor.area].projects), progress: lab.progress * 0.5 };
+        bumpRelationship(professor, 5, innerGame);
+        innerGame.player.motivation += 4;
+        record(innerGame, 'switchedAdvisor', { professor: professor.name });
+        return `${professorName(professor)} takes you on. Half your work transfers; the rest becomes "background".`;
+      } },
+    ],
+  },
+  {
+    id: 'thesisChapter',
+    title: 'The thesis',
+    weight: inGrad((game) => (termIs(game, 'summer') ? 0 : yearWeight(game, 'thesis'))),
+    text: (game) => `The thesis is a folder of drafts called "FINAL", "FINAL2" and "FINAL_really". ${professorName(advisorOf(game))} wants a chapter by the end of term.`,
+    choices: [
+      { label: 'Write every morning', tag: 'ambitious', apply: (game) => {
+        game.school.thesis = true;
+        game.player.skill = clamp(game.player.skill + 2, 0, 100);
+        game.player.motivation -= 2;
+        nudgeProgress(game, 0.15);
+        return 'Five hundred words before email, every day. The chapter exists by November.';
+      } },
+      { label: 'Wait for the last results', tag: 'safe', apply: (game) => {
+        game.player.motivation += 2;
+        return 'The results are always one week away.';
+      } },
+    ],
+  },
+  {
+    id: 'conference',
+    title: 'The conference',
+    weight: inGrad((game) => (game.school.papers > 0 || (game.school.lab?.progress ?? 0) >= 0.3 ? yearWeight(game, 'conference') : 0)),
+    text: (game) => `Your work is accepted as a poster at the big ${areaName(game.school.lab?.area ?? majorOf(game).labs[0])} conference. The department pays for the flight, not the hotel.`,
+    choices: [
+      { label: 'Go, present, and meet everyone', tag: 'ambitious', apply: (game) => {
+        spend(game, 600);
+        bumpAll(game, faculty(game), 4);
+        bumpSocial(game, 3);
+        game.school.internshipBoost += SCHOOL.internship.fairBoost;
+        record(game, 'conference', { area: game.school.lab?.area ?? null });
+        return 'Four days, two hundred conversations at your poster, and a famous name who says "send me that".';
+      } },
+      { label: 'Send the poster with a labmate', tag: 'safe', apply: () => 'You watch the hashtag from your desk.' },
+    ],
+  },
+];
+
+function sitQuals(game, random, studied) {
+  const chance = qualsChance(game, studied);
+  if (random.chance(chance)) {
+    game.school.qualsPassed = true;
+    game.player.motivation += 8;
+    record(game, 'qualsPassed', {});
+    return `"Congratulations, candidate." You are allowed to stop pretending to know everything. (${percent(chance)} chance.)`;
+  }
+  game.player.motivation -= 6;
+  return `They are kind about it. You sit it again next term. (${percent(chance)} chance.)`;
+}
+
+function nudgeProgress(game, amount) {
+  if (game.school.lab) game.school.lab.progress = Math.min(0.99, game.school.lab.progress + amount);
+}
+
+function otherFaculty(game) {
+  return faculty(game).filter((person) => person.id !== game.school.lab?.professorId);
+}
+
 /** A card's draw data, only at university. */
 const drawnInSchool = (onDraw) => onDraw && ((game, random) => (game.school ? onDraw(game, random) : {}));
 
-export const SCHOOL_DECK = [SUMMER_CHOICE, PROBATION_MEETING, ...OPENING, ...MIDTERM]
+export const SCHOOL_DECK = [SUMMER_CHOICE, PROBATION_MEETING, GRADUATION, EXPELLED, ...OPENING, ...MIDTERM, ...GRAD]
   .map((card) => ({ category: 'school', scope: 'school', ...card, onDraw: drawnInSchool(card.onDraw) }));

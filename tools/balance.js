@@ -1,6 +1,6 @@
 // Plays whole careers headlessly and prints outcome tables, so balance is
 // argued from measurements. Usage:
-//   node tools/balance.js [careers per cell] [industry|all] [character|all]
+//   node tools/balance.js [careers per cell] [industry|all] [character|all] [policy|all] [career|school]
 //
 // The targets the dials are tuned to (chosen before the first run):
 //   grinder   — fails (death or breakdown) in most careers
@@ -17,6 +17,7 @@ const careers = Number(process.argv[2] ?? 40);
 const industryArg = process.argv[3] ?? 'tech';
 const characterArg = process.argv[4] ?? 'all';
 const policyArg = process.argv[5] ?? 'all';
+const startStage = process.argv[6] ?? 'career';
 
 const industries = industryArg === 'all' ? Object.keys(INDUSTRIES) : [industryArg];
 const characters = characterArg === 'all' ? CHARACTERS.map((entry) => entry.id) : [characterArg];
@@ -45,13 +46,13 @@ function ladderAges(results) {
 
 const started = Date.now();
 for (const industryId of industries) {
-  console.log(`\n=== ${INDUSTRIES[industryId].name} — ${careers} careers per cell ===`);
+  console.log(`\n=== ${INDUSTRIES[industryId].name} — ${careers} careers per cell, ${startStage === 'school' ? 'from university' : 'direct start'} ===`);
   console.log('policy      char     retired death  brkdwn homels  L4+   L6+  medPeak medWorth   burnQ  lostJob  unempQ  firstPromo');
   for (const policyName of policies) {
     for (const characterId of characters) {
       const results = [];
       for (let index = 0; index < careers; index += 1) {
-        results.push(playCareer({ seed: 1000 + index, characterId, industryId, policyName }));
+        results.push(playCareer({ seed: 1000 + index, characterId, industryId, policyName, startStage }));
       }
       const count = (predicate) => results.filter(predicate).length;
       const firstPromos = results.map((entry) => entry.firstPromotionAge).filter((age) => age !== null);

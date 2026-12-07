@@ -170,7 +170,7 @@ export function careerSummary(game) {
   if (life.length) paragraphs.push(`Outside the office, ${player.name.split(' ')[0]} ${life.join(', ')}.`);
 
   // The revolution.
-  const sir = first(journal, 'sir');
+  const sir = first(journal, 'sirField') ?? first(journal, 'sir');
   if (sir) {
     const aiLayoffs = journal.filter((entry) => entry.kind === 'lostJob' && entry.quarter >= sir.quarter).length;
     paragraphs.push(`In ${sir.year}, at ${Math.floor(sir.age)}, the Super Intelligence Revolution reached ${industry.name.toLowerCase()}. `

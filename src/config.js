@@ -1223,7 +1223,7 @@ export const SCHOOL = {
     settling: [3, 0.3, 0, 0],
     clubs: [2.5, 1, 0.4, 0.2],
     recruiting: [0, 0.6, 1.5, 1.2],
-    lab: [0.05, 0.3, 1.5, 1.2],
+    lab: [0.05, 0.2, 1.5, 1.2],
     senior: [0, 0, 0.15, 2.5],
   },
   // Internships open the summer after sophomore year (yearOfStudy 2); the
@@ -1260,6 +1260,9 @@ export const SCHOOL = {
   // fifth of the day (~0.3 each) is about one paper; a tenth of the day
   // alone takes most of two years.
   researchRate: 0.0028,
+  // Lab work is taken for credit, as independent study: in a lab, this share
+  // of research output counts toward the term's grade as well.
+  researchCredit: 0.5,
   // Clubs: up to three; each lifts classmate relationships and the social
   // circle by Clubs/Social time (SOCIAL.politicsGain is 12 for comparison).
   clubs: [
@@ -1280,15 +1283,22 @@ export const SCHOOL = {
   // freshman's first semester under the line is only an academic warning,
   // as at most universities.
   probationGpa: 2.0,
+  // A steady student whose cumulative GPA is within this of the probation
+  // line sees it on the transcript and studies harder (the bots do too).
+  catchUpMargin: 0.4,
   warningOnlySemesters: 1,
   expelAfterProbations: 2,
   // The department the player knows by name; the rest of the student body is never simulated.
   department: { professors: 4, classmates: 6 },
-  // Classmates are the graduates who become the workforce peers: the same IQ mean (PEERS.iqMean).
-  classmateIq: { mean: 130, deviation: 10 },
-  // Most students spend a little over a standard day on school, about half of it studying.
+  // Students go to a school that fits them, so classmates are drawn around
+  // the player's own IQ: the curve then ranks effort and luck, not the
+  // character card (at a fixed mean of 130, the 125-150 cast all graded 3.9).
+  classmateIq: { offsetFromPlayer: 0, deviation: 10 },
+  // Most students spend a little over a standard day on school, 45 to 75% of
+  // it studying by ambition: about two thirds on average, as a steady
+  // student does, so steady study sits at the class median (a GPA near 3.3).
   classmateHours: { mean: 8.5, deviation: 1 },
-  classmateStudyShare: [0.35, 0.65],
+  classmateStudyShare: [0.45, 0.75],
   professorAge: [34, 66],
   professorIq: { mean: 140, deviation: 8 },
   // Grades are curved against the whole class, which the classmates sample;
@@ -1320,6 +1330,64 @@ export const SCHOOL = {
   loanInterestPerQuarter: 0.014,
   // A paid internship summer: about $20 an hour for ten weeks, after tax.
   internshipPayPerTerm: 12000,
-  // A PhD pays no tuition and a stipend that covers living (stub until grad school).
+  // Grad school (a master's or a PhD) runs on the same terms. Its own year
+  // shifts, by degree: coursework, then qualifying exams (PhD), research and
+  // the thesis. A card's weight in each year; later years use the last.
+  gradYearWeights: {
+    master: { coursework: [2.5, 1], quals: [0, 0], research: [0.6, 1.2], thesis: [0.2, 2.5], conference: [0.3, 0.8] },
+    phd: { coursework: [2.5, 1, 0, 0, 0], quals: [0.2, 2.5, 0.5, 0, 0], research: [0.5, 1, 2, 2, 1.5], thesis: [0, 0, 0.3, 1.2, 3], conference: [0.1, 0.5, 1.2, 1.5, 1.2] },
+  },
+  grad: {
+    // Grades only in the coursework years; a PhD is judged by quals and papers after that.
+    gradedYears: { master: 2, phd: 2 },
+    // A grad student's day: coursework years study first, with lab work for
+    // credit; research years live in the lab.
+    plans: {
+      coursework: { hours: 9, shares: [0.5, 0.3, 0.1, 0.1] },
+      research: { hours: 9, shares: [0.15, 0.6, 0.1, 0.15] },
+    },
+    // A grad paper is first-author work: a full bar takes this much longer than an undergraduate's.
+    researchRate: { master: 0.6, phd: 0.5 },
+    // Net tuition for a public master's; living as an undergraduate's, shared
+    // with the family the same way. A PhD waives tuition, the department pays
+    // a stipend that covers a grad student's full living costs, and the family pays nothing.
+    masterTuitionPerYear: 16000,
+    phdLivingPerYear: 34000,
+    // Internships open from the first summer of grad school at this chance (plus GPA, as undergrad).
+    internshipChance: 0.6,
+    // The qualifying exam: a base chance plus skill and grades; a fail can be retaken.
+    quals: { base: 0.45, perSkillPoint: 0.01, perGpaPoint: 0.25, studyBonus: 0.2, floor: 0.15, cap: 0.95 },
+  },
+  // Admission: a base chance by degree, plus GPA above the median, papers
+  // (which count heavily for a PhD), the advisor's letter, and whether the
+  // student applied in the fall of senior year (late applications fare worse).
+  admission: {
+    master: { base: 0.55, perGpaPoint: 0.35, perPaper: 0.1 },
+    phd: { base: 0.15, perGpaPoint: 0.35, perPaper: 0.25 },
+    medianGpa: 3.3,
+    perAdvisorRelationship: 0.002,
+    appliedBonus: 0.1,
+    lateApplication: -0.15,
+    floor: 0.02,
+    cap: 0.95,
+  },
+  // A PhD pays no tuition and a stipend that covers living.
   phdStipendPerYear: 36000,
+  // The first offers. The record moves the employer tiers on offer, a step
+  // at most: the median record (and a direct start) gets every tier but the
+  // best-paying one; a strong record adds it; a weak one loses the next one
+  // too; an expelled student gets the lowest-paying tier only. Nothing after
+  // the first job reads the record. medianRecord is the steady bots' median
+  // graduate (GPA ~3.3, an internship half the time, no papers, a department that likes them
+  // at about 30: network is the mean relationship across the department).
+  offers: {
+    medianRecord: { gpa: 3.3, internships: 0.5, papers: 0, network: 30, jobHunt: null, expelled: false },
+    perGpaPoint: 0.8,
+    perInternship: 0.3,
+    perPaper: 0.35,
+    perNetworkPoint: 0.01,
+    preparedBonus: 0.2,
+    strongScore: 0.6,
+    weakScore: -0.6,
+  },
 };

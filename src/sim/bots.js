@@ -5,6 +5,7 @@
 import { createGame, setPlan, chooseEventOption, startRunning, runDay, closeQuarter, netWorth, takeFmla, fmlaStatus, fireNumber } from './game.js';
 import { clamp, projectFor, projectsOpenTo, healthTarget, stagnationYears } from './agent.js';
 import { READINESS, INDUSTRY_STATS, BANDWIDTH, FIRE, SCHOOL } from '../config.js';
+import { inGradSchool, gradPlan, gradesSlipping } from './school.js';
 
 function preferTags(order) {
   return (game, choices) => {
@@ -169,10 +170,36 @@ export const POLICIES = {
 // follows the summer it chose, and rests harder when burned out.
 const STUDENT_PLAN = { hours: 8.5, shares: [0.55, 0.1, 0.2, 0.15], openness: 0.3 };
 const STUDENT_BURNOUT_PLAN = { hours: 7.5, shares: [0.35, 0.05, 0.1, 0.5], openness: 0.3 };
+// Grades near the probation line: a steady student cuts the social time and studies.
+const STUDENT_CATCH_UP_PLAN = { hours: 9.5, shares: [0.75, 0, 0.1, 0.15], openness: 0.3 };
 
 function studentPlan(game, policy) {
   if (game.player.burnout.active) return STUDENT_BURNOUT_PLAN;
-  return SCHOOL.summer.plans[game.school.summer] ?? policy.schoolPlan ?? STUDENT_PLAN;
+  const summer = SCHOOL.summer.plans[game.school.summer];
+  if (summer) return summer;
+  if (policy.schoolPlan) return policy.schoolPlan;
+  if (gradesSlipping(game)) return STUDENT_CATCH_UP_PLAN;
+  return inGradSchool(game) ? { ...gradPlan(game), openness: 0.3 } : STUDENT_PLAN;
+}
+
+/**
+ * Leaving school, every policy does what its start screen asked for: a
+ * student who picked academia applies for a PhD and stays for the postdoc;
+ * everyone else takes a job in the field they picked (the first choice).
+ * A dropout takes the job on offer.
+ */
+function schoolDecision(game, choices) {
+  const id = game.currentEvent?.event.id;
+  if (id === 'expelled') return 0;
+  if (id !== 'graduation') return null;
+  if (game.industry.id !== 'academia') return 0;
+  const academic = choices.findIndex((choice) => choice.path === 'academia' || choice.level === 'phd');
+  return Math.max(0, academic);
+}
+
+function answer(game, policy) {
+  const choices = game.currentEvent.choices;
+  chooseEventOption(game, schoolDecision(game, choices) ?? policy.choose(game, choices));
 }
 
 // Plans name a project by role; the industry decides which project that is.
@@ -194,7 +221,7 @@ function applyPlan(game, policy) {
 export function playQuarter(game, policy) {
   let guard = 0;
   while (game.currentEvent && guard < 10) {
-    chooseEventOption(game, policy.choose(game, game.currentEvent.choices));
+    answer(game, policy);
     guard += 1;
   }
   if (game.outcome) return null;
@@ -204,7 +231,7 @@ export function playQuarter(game, policy) {
   startRunning(game);
   while (game.phase === 'running') {
     if (game.currentEvent) {
-      chooseEventOption(game, policy.choose(game, game.currentEvent.choices));
+      answer(game, policy);
       continue;
     }
     const { notes } = runDay(game);

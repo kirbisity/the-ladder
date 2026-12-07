@@ -20,12 +20,12 @@ import {
 import { drawEvent, drawLifeEvent, eventById, offerEvent, fireEvent, trackEvent, retireEvent } from './events.js';
 import { record } from './story.js';
 import { validAdjustments, applyAdjustments } from './adjust.js';
-import { clampBirthYear, industryForEra, startYearOf, sirQuarter, sirWave, sirLayoffDue, sirLayoffShare, calendarYear } from './era.js';
+import { clampBirthYear, industryForEra, startYearOf, sirQuarter, worldSirQuarter, sirWave, sirLayoffDue, sirLayoffShare, calendarYear } from './era.js';
 import {
   closeLifeQuarter, lifeMoodTerms, childCostPerYear, partnerTakeHome, partnerCostPerYear, afterDivorce,
 } from './family.js';
 import { rollMisfortunes, illnessHealthCost } from './misfortune.js';
-import { createSchool, beginTerm, schoolDay, closeTerm, leaveSchoolIfDone, studentContext, termOf } from './school.js';
+import { createSchool, beginTerm, schoolDay, closeTerm, leaveSchoolIfDone, studentContext, termOf, openingSchoolCard } from './school.js';
 
 export const MARKET_STATES = ['boom', 'normal', 'recession'];
 const MARKET_TRANSITIONS = {
@@ -103,8 +103,10 @@ function createPerson({ seed = Date.now() % 1e9, characterId = 'simon', industry
     stageQuarter: 0,
     termDays: TIME.daysPerQuarter,
     school: null,
-    // Set when the Super Intelligence Revolution reaches the field: { quarter, year }.
+    // Set when the Super Intelligence Revolution reaches the field: { quarter, year };
+    // worldSir when a student met it at university, before choosing a field.
     sir: null,
+    worldSir: null,
     social: SOCIAL.start,
     partner: null,
     family: null,
@@ -150,14 +152,18 @@ export function startCareerStage(game, { industryId = null, startTier = undefine
   if (industryId) game.industry = industryForEra(INDUSTRIES[industryId] ?? INDUSTRIES.tech, game.birthYear);
   if (startTier !== undefined) game.startTier = startTier && TIER_MIX[game.industry.id]?.[startTier] ? startTier : null;
   const industry = game.industry;
+  const fromSchool = Boolean(game.schoolRecord);
   if (game.stage === 'school') {
     game.stage = 'career';
     game.stageQuarter = 0;
     game.termDays = TIME.daysPerQuarter;
     player.plan = defaultPlan();
   }
+  if (fromSchool) alignRevolutionWithField(game);
   player.plan.project = projectFor(industry, 'safe').id;
-  joinOrganization(game, createOrganization(game.random, industry, { tier: game.tierLock ?? game.startTier }), 0);
+  // A graduate's new colleagues are as much older as the graduate is (a postdoc at 27, not 22).
+  const ageOffset = fromSchool ? Math.max(0, player.age - TIME.startAge) : 0;
+  joinOrganization(game, createOrganization(game.random, industry, { tier: game.tierLock ?? game.startTier, ageOffset }), 0);
   // A new graduate starts at the bottom of this employer's band.
   player.salary = game.org.industry.salaries[0];
 }
@@ -364,7 +370,8 @@ export function beginQuarter(game) {
   startQuarterFor(player);
   const inSchool = game.stage === 'school';
   if (inSchool) beginTerm(game);
-  if (inSchool && termOf(game).id === 'summer') game.eventQueue.push({ event: eventById('summerChoice'), data: {} });
+  const opening = inSchool ? openingSchoolCard(game) : null;
+  if (opening) game.eventQueue.push({ event: eventById(opening), data: {} });
   if (game.org) {
     const pressure = game.flags.layoffAt !== null ? 0.3 : 0;
     for (const agent of employedAgents(game.org)) {
@@ -389,15 +396,8 @@ export function beginQuarter(game) {
     && game.player.readiness >= 50 && !game.eventQueue.some((entry) => entry.event.id === 'trackChoice')) {
     game.eventQueue.unshift({ event: trackEvent(), data: {} });
   }
-  // The Super Intelligence Revolution reaches the field: once, at its year (or two quarters in for a late starter).
-  if (!game.sir && game.quarterIndex >= sirQuarter(game)) {
-    game.sir = { quarter: game.quarterIndex, year: calendarYear(game) };
-    game.market = 'boom';
-    if (game.savings > 0) game.savings *= 1 + ERA.savingsJump;
-    record(game, 'sir', { year: game.sir.year });
-    const card = eventById(inSchool ? 'superIntelligenceSchool' : 'superIntelligence');
-    if (card) game.eventQueue.unshift({ event: card, data: { year: game.sir.year } });
-  }
+  if (inSchool) meetRevolutionAtSchool(game);
+  else reachRevolution(game);
   // At fifty, an ordinary retirement is offered once; saying no carries on to sixty.
   if (!game.flags.retireAsked && game.player.age >= TIME.earlyRetirementAge && game.player.age < TIME.retirementAge) {
     game.flags.retireAsked = true;
@@ -430,6 +430,44 @@ export function beginQuarter(game) {
     if (random.chance(EVENT_DIALS.secondLifeEventChance)) game.lifeEventDays.push(random.int(EVENT_DIALS.firstLifeDay, lastLifeDay));
   }
   nextEvent(game);
+}
+
+// ── The Super Intelligence Revolution ─────────────────────────────────
+
+function revolutionShock(game, year) {
+  game.market = 'boom';
+  if (game.savings > 0) game.savings *= 1 + ERA.savingsJump;
+  record(game, 'sir', { year });
+}
+
+/** At university it comes with the first field it reaches: the market and the news, no field yet. */
+function meetRevolutionAtSchool(game) {
+  if (game.worldSir || game.quarterIndex < worldSirQuarter(game)) return;
+  game.worldSir = { quarter: game.quarterIndex, year: calendarYear(game) };
+  revolutionShock(game, game.worldSir.year);
+  game.eventQueue.unshift({ event: eventById('superIntelligenceSchool'), data: { year: game.worldSir.year } });
+}
+
+/**
+ * The revolution reaches the career's field: once, at its year (or two
+ * quarters in for a late starter). Met already at university, the market
+ * shock is not repeated.
+ */
+function reachRevolution(game) {
+  if (game.sir || game.quarterIndex < sirQuarter(game)) return;
+  game.sir = { quarter: game.quarterIndex, year: calendarYear(game) };
+  if (game.worldSir) record(game, 'sirField', { year: game.sir.year });
+  else revolutionShock(game, game.sir.year);
+  game.eventQueue.unshift({ event: eventById('superIntelligence'), data: { year: game.sir.year } });
+}
+
+/** A graduate's field may have met the revolution while they studied: it dates from its year, with no card. */
+function alignRevolutionWithField(game) {
+  const quarter = sirQuarter(game);
+  game.sir = null;
+  if (game.quarterIndex <= quarter) return;
+  game.sir = { quarter, year: calendarYear(game, quarter) };
+  record(game, 'sirField', { year: game.sir.year, age: game.player.age - (game.quarterIndex - quarter) / 4 });
 }
 
 // ── FIRE ───────────────────────────────────────────────────────────────

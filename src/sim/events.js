@@ -4,10 +4,11 @@
 //   scope    — 'work' needs a job, 'jobless' needs to be out of work (not at
 //              university), 'school' needs to be at university, 'any'
 //   timing   — 'start' opens a quarter; 'life' lands on a random day mid-quarter
+//              (lifestyle cards, or a card that says so)
 // The cards themselves live in src/sim/events/. Choices carry a tag so the
 // balance bots can play them by temperament.
 
-import { EVENTS as EVENT_DIALS, JOBLESS, COMPANY_TIERS } from '../config.js';
+import { EVENTS as EVENT_DIALS, JOBLESS, COMPANY_TIERS, SCHOOL } from '../config.js';
 import { payInBand } from './agent.js';
 import { acceptOffer, titleOf, formatMoney, retireEarly, chooseTrack, employerIndustry } from './game.js';
 import { CORE_DECK } from './events/core.js';
@@ -21,6 +22,7 @@ import { TRAGEDY } from './events/tragedy.js';
 import { SIR_EVENT, SIR_SCHOOL_EVENT, ERA_WORK, retireEvent } from './events/era.js';
 import { ERA } from '../config.js';
 import { MORE_INDUSTRY_ARCS } from './events/moreIndustry.js';
+import { SCHOOL_DECK } from './events/school.js';
 
 // Cards that need no job: the market moves for everyone.
 const ANY_SCOPE = new Set(['downturn', 'boom']);
@@ -37,10 +39,10 @@ function normalise(event) {
     else if (ANY_SCOPE.has(event.id) || category === 'arc' || category === 'career') scope = 'any';
     else scope = 'work';
   }
-  return { ...event, category, scope, timing: life ? 'life' : 'start' };
+  return { ...event, category, scope, timing: event.timing ?? (life ? 'life' : 'start') };
 }
 
-const DECK = [...CORE_DECK, ...LIFE_DECK, ...MORE_LIFE, ...MORE_WORK, ...HOME_LIFE, ...WOMENS_WORK, ...FAMILY_LIFE, ...TRAGEDY, SIR_EVENT, SIR_SCHOOL_EVENT, ...ERA_WORK, ...JOBLESS_DECK, ...INDUSTRY_DECK, ...MORE_INDUSTRY_ARCS].map(normalise);
+const DECK = [...CORE_DECK, ...LIFE_DECK, ...MORE_LIFE, ...MORE_WORK, ...HOME_LIFE, ...WOMENS_WORK, ...FAMILY_LIFE, ...TRAGEDY, SIR_EVENT, SIR_SCHOOL_EVENT, ...ERA_WORK, ...JOBLESS_DECK, ...INDUSTRY_DECK, ...MORE_INDUSTRY_ARCS, ...SCHOOL_DECK].map(normalise);
 const DECK_BY_ID = new Map(DECK.map((event) => [event.id, event]));
 
 export function eventById(id) {
@@ -103,7 +105,7 @@ export function drawEvent(game, random) {
   return markDrawn(game, random.weighted(pool, (entry) => (entry.weight ? entry.weight(game) : 1)));
 }
 
-/** At university a term opens with a school card (none in the deck yet), never a work or job-hunt one. */
+/** At university a term opens with a school card, never a work or job-hunt one. */
 function drawSchoolEvent(game, random, eligible) {
   const school = eligible.filter((event) => event.scope === 'school');
   const fresh = school.filter((entry) => rested(game, entry));
@@ -119,9 +121,9 @@ export function drawLifeEvent(game, random) {
   return drawn ? markDrawn(game, drawn) : drawn;
 }
 
-/** A card's weight today; a long search makes illness and bills likelier. */
+/** A card's weight today; a long search makes illness and bills likelier; at university the school's own cards come first. */
 export function lifeWeight(game, event) {
-  const base = event.weight ? event.weight(game) : 1;
+  const base = (event.weight ? event.weight(game) : 1) * (game.stage === 'school' && event.scope !== 'school' ? SCHOOL.otherLifeCardShare : 1);
   if (!event.medical || game.employment.employed) return base;
   return base * (1 + Math.min(JOBLESS.illnessWeightCap, JOBLESS.illnessWeightPerQuarter * game.employment.unemployedQuarters));
 }

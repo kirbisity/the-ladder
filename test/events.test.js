@@ -164,7 +164,7 @@ test('the story names the moments the journal recorded', () => {
 
 test('every card in the deck has a scope, a timing and tagged choices', () => {
   for (const event of allEvents()) {
-    assert.ok(['work', 'jobless', 'any'].includes(event.scope), event.id);
+    assert.ok(['work', 'jobless', 'any', 'school'].includes(event.scope), event.id);
     assert.ok(['start', 'life'].includes(event.timing), event.id);
     if (Array.isArray(event.choices)) for (const choice of event.choices) assert.ok(choice.tag, `${event.id}: ${choice.label}`);
   }

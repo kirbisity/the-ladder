@@ -4,7 +4,7 @@
 
 import { createGame, setPlan, chooseEventOption, startRunning, runDay, closeQuarter, netWorth, takeFmla, fmlaStatus, fireNumber } from './game.js';
 import { clamp, projectFor, projectsOpenTo, healthTarget, stagnationYears } from './agent.js';
-import { READINESS, INDUSTRY_STATS, BANDWIDTH, FIRE } from '../config.js';
+import { READINESS, INDUSTRY_STATS, BANDWIDTH, FIRE, SCHOOL } from '../config.js';
 
 function preferTags(order) {
   return (game, choices) => {
@@ -144,6 +144,11 @@ export const POLICIES = {
   minimal: fixed({ hours: 8, shares: [0.6, 0.1, 0.1, 0.2], openness: 0.3, project: 'safe' }, ['safe', 'rest']),
   balanced: fixed({ hours: 9, shares: [0.55, 0.15, 0.15, 0.15], openness: 0.3, project: 'visible' }, ['safe', 'kind']),
   politician: fixed({ hours: 9.5, shares: [0.35, 0.15, 0.45, 0.05], openness: 0.3, project: 'visible', politicsFocus: 'upward' }, ['ambitious', 'selfish', 'safe']),
+  // Skips class for friends and sleep, at university and after: the test that expulsion can happen.
+  neglect: {
+    ...fixed({ hours: 7, shares: [0.45, 0.1, 0.05, 0.4], openness: 0.5, project: 'safe' }, ['rest', 'kind', 'safe']),
+    schoolPlan: { hours: 6.5, shares: [0.35, 0, 0.35, 0.3], openness: 0.5 },
+  },
   // The thoughtful player also takes FMLA when burned out, if eligible.
   adaptive: { plan: adaptivePlan, choose: adaptiveChoose, useFmla: (game) => game.player.burnout.active && fmlaStatus(game).eligible },
   random: {
@@ -160,15 +165,20 @@ export const POLICIES = {
   },
 };
 
-// At university every bot studies the same way for now: study-heavy and
-// balanced, resting harder when burned out. Study styles arrive with the school deck.
+// At university a bot studies its own way (most study-heavy and balanced),
+// follows the summer it chose, and rests harder when burned out.
 const STUDENT_PLAN = { hours: 8.5, shares: [0.55, 0.1, 0.2, 0.15], openness: 0.3 };
 const STUDENT_BURNOUT_PLAN = { hours: 7.5, shares: [0.35, 0.05, 0.1, 0.5], openness: 0.3 };
+
+function studentPlan(game, policy) {
+  if (game.player.burnout.active) return STUDENT_BURNOUT_PLAN;
+  return SCHOOL.summer.plans[game.school.summer] ?? policy.schoolPlan ?? STUDENT_PLAN;
+}
 
 // Plans name a project by role; the industry decides which project that is.
 function applyPlan(game, policy) {
   if (game.stage === 'school') {
-    setPlan(game, game.player.burnout.active ? STUDENT_BURNOUT_PLAN : STUDENT_PLAN);
+    setPlan(game, { ...studentPlan(game, policy) });
     return;
   }
   const plan = { ...policy.plan(game) };

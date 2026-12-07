@@ -4,7 +4,7 @@
 // formula as extra terms (lifeMoodTerms). The partner is a simulated
 // person with a job, a body, a mood and a temperament.
 
-import { SOCIAL, FAMILY, MONEY, WEEKEND } from '../config.js';
+import { SOCIAL, FAMILY, MONEY, WEEKEND, SCHOOL, TIME } from '../config.js';
 import { RECOVERY, POLITICS, clamp, blowResilience } from './agent.js';
 import { record } from './story.js';
 import { illnessMoodTerms, illnessFamilyTerm, advanceIllness, widow } from './misfortune.js';
@@ -147,6 +147,11 @@ export function divorceLineFor(warmth) {
   return Math.round(36 - warmth * 22);
 }
 
+/** The age dating opens: the start of the stage, university or the first job. */
+export function datingAge(game) {
+  return game.stage === 'school' ? SCHOOL.startAge : TIME.startAge;
+}
+
 /**
  * Someone the player might meet: the opposite gender, close in age, with a
  * job, a body and a temperament of their own. Plain data, so it survives a
@@ -154,7 +159,8 @@ export function divorceLineFor(warmth) {
  */
 export function makeCandidate(game, random) {
   const gender = game.character?.gender === 'female' ? 'male' : 'female';
-  const age = Math.round(clamp(game.player.age + random.int(-4, 3), 23, 55));
+  const youngest = game.stage === 'school' ? SCHOOL.startAge : TIME.startAge + 1;
+  const age = Math.round(clamp(game.player.age + random.int(-4, 3), youngest, 55));
   const career = random.pick(PARTNER_CAREERS);
   const warmth = Math.round(random.between(0.1, 0.95) * 100) / 100;
   const raiseYears = Math.max(0, Math.min(age, FAMILY.partnerRaiseUntil) - 28);

@@ -4,10 +4,11 @@
 // family and student loans. game.js hands the turn here while
 // game.stage === 'school', and graduation hands the person to the career.
 
-import { SCHOOL, PEERS } from '../config.js';
+import { SCHOOL, PEERS, TIER_MIX, COMPANY_TIERS } from '../config.js';
 import { createAgent, stepDay, clamp, CORE, CITIZENSHIP, POLITICS, RECOVERY } from './agent.js';
 import { randomName, startQuarterFor } from './org.js';
 import { record } from './story.js';
+import { bumpSocial } from './family.js';
 import { startCareerStage, formatMoney, savingsReturns, studentLoanInterest, settleStudentLoan } from './game.js';
 
 // Study is a student's work: the day runs on the working equations, in a
@@ -25,6 +26,7 @@ const MBTI = ['INTJ', 'ENFP', 'ENTP', 'ISTJ', 'ESTJ', 'INFJ', 'ISFP', 'ENTJ'];
  */
 export function createSchool(game, { majorId = SCHOOL.defaultMajor, level = 'undergrad' } = {}) {
   const player = game.player;
+  const major = SCHOOL.majors[majorId] ?? SCHOOL.majors[SCHOOL.defaultMajor];
   game.stage = 'school';
   game.stageQuarter = 0;
   game.employment.employed = false;
@@ -33,24 +35,33 @@ export function createSchool(game, { majorId = SCHOOL.defaultMajor, level = 'und
   player.age = SCHOOL.startAge;
   player.skill = SCHOOL.startSkill;
   player.salary = 0;
+  for (const [stat, amount] of Object.entries(major.modifiers)) player[stat] += amount;
   player.plan = { ...player.plan, hours: 8.5, shares: [0.5, 0.1, 0.2, 0.2], project: null };
   game.school = {
     level,
-    majorId: SCHOOL.majors[majorId] ? majorId : SCHOOL.defaultMajor,
+    majorId: major.id,
     termsDone: 0,
     semesters: 0,
     gradePoints: 0,
     gpa: null,
     termGpa: null,
-    internship: false,
-    people: createDepartment(game.random),
+    probation: 0,
+    expelled: false,
+    summer: null,
+    internships: 0,
+    internshipBoost: 0,
+    clubs: [],
+    lab: null,
+    papers: 0,
+    people: createDepartment(game.random, major),
   };
   game.termDays = termOf(game).days;
 }
 
-function createDepartment(random) {
-  const people = [createProfessor(random, 'advisor')];
-  for (let index = 0; index < SCHOOL.department.professors; index += 1) people.push(createProfessor(random, 'professor'));
+function createDepartment(random, major) {
+  const areas = Object.keys(SCHOOL.labAreas);
+  const people = [createProfessor(random, 'advisor', random.pick(major.labs))];
+  for (let index = 0; index < SCHOOL.department.professors; index += 1) people.push(createProfessor(random, 'professor', random.pick(areas)));
   for (let index = 0; index < SCHOOL.department.classmates; index += 1) people.push(createClassmate(random));
   return people;
 }
@@ -72,9 +83,9 @@ function createClassmate(random) {
   });
 }
 
-function createProfessor(random, role) {
+function createProfessor(random, role, area) {
   const [youngest, oldest] = SCHOOL.professorAge;
-  return createAgent({
+  const professor = createAgent({
     name: randomName(random),
     role,
     mbti: random.pick(MBTI),
@@ -87,6 +98,8 @@ function createProfessor(random, role) {
     relationship: Math.round(random.normal(0, 8)),
     plan: { hours: 9, shares: [0.35, 0, 0.15, 0.5], openness: 0, project: null, citizenshipFocus: 'help', politicsFocus: 'peers', managementStyle: 0.5 },
   });
+  professor.area = area;
+  return professor;
 }
 
 /** The term the game is in now: { id, name, days, semester }. */
@@ -97,6 +110,27 @@ export function termOf(game) {
 /** The year of study, from 1. */
 export function yearOfStudy(game) {
   return Math.floor((game.school?.termsDone ?? 0) / SCHOOL.terms.length) + 1;
+}
+
+/** A year-of-study gate: the weight a table in SCHOOL.yearWeights gives this year. */
+export function yearWeight(game, table) {
+  const weights = Array.isArray(table) ? table : SCHOOL.yearWeights[table];
+  return weights[Math.min(yearOfStudy(game), weights.length) - 1];
+}
+
+/** The player's major. */
+export function majorOf(game) {
+  return SCHOOL.majors[game.school.majorId];
+}
+
+/** Whether a lab area fits the player's major. */
+export function majorFits(game, area) {
+  return majorOf(game).labs.includes(area);
+}
+
+/** The professors (advisor included) a student could write to. */
+export function faculty(game) {
+  return game.school.people.filter((person) => person.role !== 'classmate');
 }
 
 /** "Fall Semester, Year 1", for the HUD. */
@@ -117,12 +151,15 @@ export function departmentContext(game) {
 
 /** The player's day context: the department's, plus what only the player carries. */
 export function studentContext(game, base) {
-  return { ...base, ...departmentContext(game) };
+  const context = { ...base, ...departmentContext(game) };
+  if (game.school.summer === 'internship') context.learnRate = SCHOOL.internshipLearnRate;
+  return context;
 }
 
 /** Open a term: its length, and the department's plans for it. */
 export function beginTerm(game) {
   game.termDays = termOf(game).days;
+  game.school.summer = null;
   for (const person of game.school.people) {
     startQuarterFor(person);
     if (person.role === 'classmate') person.plan = classmatePlan(person, game.random);
@@ -183,9 +220,12 @@ export function closeTerm(game, report) {
   report.school = true;
   report.term = term.name;
   report.yearOfStudy = yearOfStudy(game);
-  report.termGpa = term.semester ? gradeSemester(game) : null;
+  report.termGpa = term.semester || school.summer === 'courses' ? gradeSemester(game) : null;
   report.gpa = school.gpa;
+  if (term.semester) checkStanding(game, report);
+  advanceResearch(game, report);
   updateDepartmentRelationships(game);
+  clubSocial(game);
   payTerm(game, report);
   for (const person of school.people) person.age += 0.25;
   school.termsDone += 1;
@@ -195,7 +235,7 @@ function gradeSemester(game) {
   const school = game.school;
   const random = game.random;
   const luck = () => Math.max(0.5, 1 + random.normal(0, SCHOOL.gradeLuck));
-  const own = game.player.quarter.core * luck();
+  const own = game.player.quarter.core * (game.player.quarter.performanceMultiplier ?? 1) * luck();
   const classmates = school.people.filter((person) => person.role === 'classmate').map((person) => person.quarter.core * luck());
   const termGpa = Math.round(gradeFor(classPercentile(own, classmates)) * 100) / 100;
   school.termGpa = termGpa;
@@ -236,14 +276,121 @@ function normalCdf(z) {
   return z >= 0 ? (1 + erf) / 2 : (1 - erf) / 2;
 }
 
+/**
+ * Academic standing after a semester: a cumulative GPA under the line is
+ * probation (only a warning in the first semester); a second probation
+ * semester in a row is expulsion.
+ */
+function checkStanding(game, report) {
+  const school = game.school;
+  if (school.gpa >= SCHOOL.probationGpa) {
+    if (school.probation) report.notes.push('Off academic probation.');
+    school.probation = 0;
+    return;
+  }
+  if (school.semesters <= SCHOOL.warningOnlySemesters) {
+    report.notes.push(`Academic warning: a GPA of ${school.gpa.toFixed(2)}. From next semester, under ${SCHOOL.probationGpa.toFixed(1)} is probation.`);
+    return;
+  }
+  school.probation += 1;
+  if (school.probation >= SCHOOL.expelAfterProbations) {
+    school.expelled = true;
+    report.expelled = true;
+    report.notes.push(`Expelled: a cumulative GPA of ${school.gpa.toFixed(2)}, a second semester on probation.`);
+    return;
+  }
+  report.probation = true;
+  report.notes.push(`Academic probation: a cumulative GPA of ${school.gpa.toFixed(2)}. Another semester under ${SCHOOL.probationGpa.toFixed(1)} and you are out.`);
+  record(game, 'probation', { gpa: school.gpa });
+  game.flags.scheduled.push({ id: 'probationMeeting', quarter: game.quarterIndex + 1, data: {} });
+}
+
+/** Lab time moves the project; a full bar is a paper. */
+function advanceResearch(game, report) {
+  const lab = game.school.lab;
+  if (!lab) return;
+  lab.progress += game.player.quarter.citizenship * SCHOOL.researchRate;
+  while (lab.progress >= 1) publishPaper(game, report);
+}
+
+function publishPaper(game, report) {
+  const school = game.school;
+  const lab = school.lab;
+  school.papers += 1;
+  lab.progress -= 1;
+  record(game, 'paper', { title: lab.project, area: lab.area });
+  report.notes.push(`Published: your paper on ${lab.project}. Your name is third of five, and it counts.`);
+  lab.project = game.random.pick(SCHOOL.labAreas[lab.area].projects);
+}
+
+/** Join a professor's lab, with a project to start on. */
+export function joinLab(game, professor) {
+  const area = professor.area ?? majorOf(game).labs[0];
+  game.school.lab = { professorId: professor.id, area, project: game.random.pick(SCHOOL.labAreas[area].projects), progress: 0 };
+  record(game, 'joinedLab', { professor: professor.name, area });
+}
+
+/**
+ * The chance a professor says yes to a cold email: GPA, the relationship,
+ * and a major that fits the lab, scaled by the year of study.
+ */
+export function coldEmailChance(game, professor) {
+  const dials = SCHOOL.coldEmail;
+  const gpa = game.school.gpa ?? dials.assumedGpa;
+  const fit = majorFits(game, professor.area) ? dials.majorFit : 0;
+  const chance = dials.base + dials.perGpaPoint * (gpa - 3) + dials.perRelationship * professor.relationship + fit;
+  return clamp(chance * yearWeight(game, dials.byYear), dials.floor, dials.cap);
+}
+
+/** The chance an internship search ends in an offer. */
+export function internshipChance(game) {
+  const dials = SCHOOL.internship;
+  const gpa = game.school.gpa ?? SCHOOL.coldEmail.assumedGpa;
+  const chance = yearWeight(game, dials.chanceByYear) + dials.perGpaPoint * (gpa - 3) + game.school.internshipBoost;
+  return clamp(chance, dials.floor, dials.cap);
+}
+
+/** Whether the summer can hold an internship: the year and the GPA. */
+export function internshipOpen(game) {
+  return yearOfStudy(game) >= SCHOOL.internship.fromYear && (game.school.gpa ?? 0) >= SCHOOL.internship.minGpa;
+}
+
+/** Land an internship for this summer. */
+export function startInternship(game) {
+  const school = game.school;
+  school.summer = 'internship';
+  school.internships += 1;
+  school.internshipBoost = 0;
+  record(game, 'internship', { year: yearOfStudy(game) });
+}
+
+/** Join a club, up to the limit. */
+export function joinClub(game, clubId) {
+  const clubs = game.school.clubs;
+  if (clubs.includes(clubId) || clubs.length >= SCHOOL.maxClubs) return false;
+  clubs.push(clubId);
+  return true;
+}
+
+export function clubName(clubId) {
+  return SCHOOL.clubs.find((club) => club.id === clubId)?.name ?? clubId;
+}
+
+function clubSocial(game) {
+  const clubs = game.school.clubs.length;
+  if (clubs) bumpSocial(game, SCHOOL.clubSocialGain * clubs * game.player.plan.shares[POLITICS]);
+}
+
 function updateDepartmentRelationships(game) {
   const plan = game.player.plan;
   const effort = plan.hours / 8;
   const bonus = game.player.traits.relationshipBonus ?? 1;
-  for (const person of game.school.people) {
+  const school = game.school;
+  const clubLift = 1 + SCHOOL.clubRelationshipBonus * school.clubs.length;
+  for (const person of school.people) {
     let change = -person.relationship * SCHOOL.relationshipDecay;
-    if (person.role === 'classmate') change += SCHOOL.classmateGain * plan.shares[POLITICS] * 10 * effort;
-    if (person.role === 'advisor') change += SCHOOL.advisorGain * plan.shares[CITIZENSHIP] * 10 * effort;
+    if (person.role === 'classmate') change += SCHOOL.classmateGain * plan.shares[POLITICS] * 10 * effort * clubLift;
+    if (person.role === 'advisor' || person.id === school.lab?.professorId) change += SCHOOL.advisorGain * plan.shares[CITIZENSHIP] * 10 * effort;
     person.relationship = clamp(person.relationship + change * bonus, -100, 100);
   }
 }
@@ -254,7 +401,7 @@ function payTerm(game, report) {
   const support = game.character.familySupport ?? 1;
   const phd = school.level === 'phd';
   const cost = ((phd ? 0 : SCHOOL.tuitionPerYear) + SCHOOL.livingPerYear) / 4;
-  const pay = (school.internship ? SCHOOL.internshipPayPerTerm : 0) + (phd ? SCHOOL.phdStipendPerYear / 4 : 0);
+  const pay = summerPay(school.summer) + (phd ? SCHOOL.phdStipendPerYear / 4 : 0);
   const owed = cost * (1 - support);
   const borrowed = Math.max(0, owed - pay);
   const loanInterest = studentLoanInterest(game);
@@ -267,23 +414,52 @@ function payTerm(game, report) {
   report.familyPaid = cost * support;
   report.borrowed = borrowed;
   if (borrowed > 0 && school.termsDone % SCHOOL.terms.length === 0) report.notes.push(`Student loans: ${formatMoney(game.studentLoan)} owed so far.`);
-  school.internship = false;
+}
+
+function summerPay(summer) {
+  if (summer === 'internship') return SCHOOL.internshipPayPerTerm;
+  if (summer === 'research') return SCHOOL.summer.researchStipend;
+  if (summer === 'job') return SCHOOL.summer.jobPay;
+  return 0;
+}
+
+/** The employer tier a dropout can get: the industry's lowest-paying. */
+export function lowestTier(industryId) {
+  const tiers = Object.keys(TIER_MIX[industryId] ?? TIER_MIX.tech);
+  return tiers.reduce((lowest, tier) => (COMPANY_TIERS[tier].pay < COMPANY_TIERS[lowest].pay ? tier : lowest));
+}
+
+/**
+ * After a term: a finished degree goes to the workforce; an expulsion goes
+ * too, as a dropout at the lowest tier. Slice 3 turns both into cards.
+ */
+export function leaveSchoolIfDone(game, report) {
+  if (!game.school) return;
+  if (game.school.expelled) graduate(game, 'dropout', { startTier: lowestTier(game.industry.id) });
+  else if (degreeComplete(game)) {
+    report.graduated = true;
+    graduate(game, 'workforce');
+  }
 }
 
 /**
  * Leave school. 'workforce' starts the career at this age, keeping the
  * person (stats, health, savings and debt, family, journal, calendar). The
- * department stays only as a memory in the journal. Grad school comes later.
+ * department stays only as a memory in the journal. 'dropout' does the
+ * same after an expulsion. Grad school comes later.
  *
  * Args:
  *   game: a game in the school stage
- *   choice: 'workforce'
+ *   choice: 'workforce' or 'dropout'
  *   options: { industryId, startTier } to override the ones chosen at the start
  */
 export function graduate(game, choice = 'workforce', options = {}) {
   const school = game.school;
-  game.schoolRecord = { level: school.level, majorId: school.majorId, gpa: school.gpa, semesters: school.semesters };
-  record(game, 'graduated', {
+  game.schoolRecord = {
+    level: school.level, majorId: school.majorId, gpa: school.gpa, semesters: school.semesters,
+    expelled: choice === 'dropout', internships: school.internships, papers: school.papers, clubs: school.clubs.length,
+  };
+  record(game, choice === 'dropout' ? 'expelled' : 'graduated', {
     level: school.level, gpa: school.gpa, choice,
     people: school.people.map((person) => ({ name: person.name, role: person.role, relationship: Math.round(person.relationship) })),
   });

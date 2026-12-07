@@ -25,7 +25,7 @@ import {
   closeLifeQuarter, lifeMoodTerms, childCostPerYear, partnerTakeHome, partnerCostPerYear, afterDivorce,
 } from './family.js';
 import { rollMisfortunes, illnessHealthCost } from './misfortune.js';
-import { createSchool, beginTerm, schoolDay, closeTerm, graduate, degreeComplete, studentContext } from './school.js';
+import { createSchool, beginTerm, schoolDay, closeTerm, leaveSchoolIfDone, studentContext, termOf } from './school.js';
 
 export const MARKET_STATES = ['boom', 'normal', 'recession'];
 const MARKET_TRANSITIONS = {
@@ -364,6 +364,7 @@ export function beginQuarter(game) {
   startQuarterFor(player);
   const inSchool = game.stage === 'school';
   if (inSchool) beginTerm(game);
+  if (inSchool && termOf(game).id === 'summer') game.eventQueue.push({ event: eventById('summerChoice'), data: {} });
   if (game.org) {
     const pressure = game.flags.layoffAt !== null ? 0.3 : 0;
     for (const agent of employedAgents(game.org)) {
@@ -377,7 +378,7 @@ export function beginQuarter(game) {
   game.flags.scheduled = game.flags.scheduled.filter((entry) => entry.quarter > game.quarterIndex);
   for (const entry of due) {
     const event = eventById(entry.id);
-    if (inSchool && event?.scope === 'work') continue;
+    if (inSchool ? event?.scope === 'work' : event?.scope === 'school') continue;
     if (event && (!event.eligible || event.eligible(game, entry.data))) game.eventQueue.push({ event, data: entry.data });
   }
   if (game.pendingOffer && !inSchool) {
@@ -408,7 +409,7 @@ export function beginQuarter(game) {
   }
   // The first quarter is quiet: a new hire gets to find their desk first.
   // Out of work, the quarter opens with the job hunt instead of the office.
-  const chance = inSchool ? SCHOOL.eventChancePerTerm : game.employment.employed ? EVENT_DIALS.chancePerQuarter : EVENT_DIALS.joblessChancePerQuarter;
+  const chance = inSchool ? termOf(game).eventChance : game.employment.employed ? EVENT_DIALS.chancePerQuarter : EVENT_DIALS.joblessChancePerQuarter;
   if (game.stageQuarter > 0 && random.chance(chance)) {
     const drawn = drawEvent(game, random);
     if (drawn) {
@@ -423,7 +424,8 @@ export function beginQuarter(game) {
   }
   game.lifeEventDays = [];
   const lastLifeDay = Math.min(EVENT_DIALS.lastLifeDay, game.termDays - EVENT_DIALS.firstLifeDay);
-  if (game.stageQuarter > 0 && random.chance(EVENT_DIALS.lifeEventChance)) {
+  const lifeChance = inSchool ? termOf(game).lifeEventChance : EVENT_DIALS.lifeEventChance;
+  if (game.stageQuarter > 0 && random.chance(lifeChance)) {
     game.lifeEventDays.push(random.int(EVENT_DIALS.firstLifeDay, lastLifeDay));
     if (random.chance(EVENT_DIALS.secondLifeEventChance)) game.lifeEventDays.push(random.int(EVENT_DIALS.firstLifeDay, lastLifeDay));
   }
@@ -591,8 +593,11 @@ export function takeFmla(game) {
   return 'Twelve weeks of FMLA leave start now. The laptop stays closed.';
 }
 
+/** Open the next queued card; a school card left over after school is dropped. */
 function nextEvent(game) {
-  game.currentEvent = game.eventQueue.shift() ?? null;
+  let next = game.eventQueue.shift() ?? null;
+  while (next && next.event.scope === 'school' && game.stage !== 'school') next = game.eventQueue.shift() ?? null;
+  game.currentEvent = next;
   prepareCurrentEvent(game);
 }
 
@@ -804,11 +809,8 @@ export function closeQuarter(game) {
   game.lastReport = report;
   game.quarterIndex += 1;
   game.stageQuarter += 1;
-  // Graduation hands off to the workforce for now; the choice card comes with grad school.
-  if (!game.outcome && degreeComplete(game)) {
-    report.graduated = true;
-    graduate(game, 'workforce');
-  }
+  // Graduation (or expulsion) hands off to the workforce for now; the cards come with grad school.
+  if (!game.outcome) leaveSchoolIfDone(game, report);
   if (!game.outcome) beginQuarter(game);
   else game.phase = 'over';
   return report;

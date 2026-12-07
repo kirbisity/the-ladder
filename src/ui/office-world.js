@@ -14,6 +14,8 @@
 import { drawSeatedWorker, drawPerson, peerLook } from './figures.js';
 import { THEMES } from './office-themes.js';
 import { lightAt, mixColor } from './office.js';
+import { buildCampusLayout, CAMPUS_FOOTPRINT, floorHeight } from './campus-world.js';
+import { createCampusDrawers } from './campus-props.js';
 
 const TILE_W = 64;
 const TILE_H = 32;
@@ -41,7 +43,8 @@ const GENRES = { startup: 'tech', growth: 'tech', established: 'tech', steady: '
  * Returns:
  *   { rooms, walls, items, desks, pois, player: { desk, seat }, blocked }
  */
-export function buildLayout(themeId, rank) {
+export function buildLayout(themeId, rank, campus = {}) {
+  if (themeId === 'campus') return buildCampusLayout(THEMES.campus, campus);
   const theme = THEMES[themeId] ?? THEMES.established;
   const genre = GENRES[themeId] ?? 'tech';
   const rooms = [];
@@ -354,8 +357,8 @@ function addWings({ theme, rooms, walls, items, pois, W, D }) {
 
 // ── Navigation grid ────────────────────────────────────────────────────
 
-const FOOTPRINT = {
-  desk: (item) => [item.x - 0.1, item.y - 0.1, 2.7, 1.5],
+export const FOOTPRINT = {
+  desk: (item) => (item.style ? item.foot ?? [0, 0, 0, 0] : [item.x - 0.1, item.y - 0.1, 2.7, 1.5]),
   chair: (item) => [item.x - 0.3, item.y - 0.3, 0.9, 0.9],
   table: (item) => [item.x, item.y, item.w, item.d],
   counter: (item) => [item.x, item.y, item.w, item.d],
@@ -377,7 +380,11 @@ const FOOTPRINT = {
   printer: (item) => [item.x, item.y, 1.1, 0.8],
   filing: (item) => [item.x, item.y, item.w, 0.7],
   bin: (item) => [item.x, item.y, 0.4, 0.4],
+  ...CAMPUS_FOOTPRINT,
 };
+
+/** Where the person at a desk sits. */
+const seatOf = (desk) => desk.seat ?? { x: desk.x + 1.65, y: desk.y + 0.8, z: 0 };
 
 /** A grid of cells that can be walked: furniture and wall lines block, doorways do not. */
 export function buildWalkGrid(layout) {
@@ -401,9 +408,10 @@ export function buildWalkGrid(layout) {
   }
   // The person at a desk keeps their chair clear.
   for (const desk of layout.desks) {
-    const cx = Math.floor(desk.x + 1.65);
-    const cy = Math.floor(desk.y + 0.8);
-    for (const [dx, dy] of [[0, 0], [0, 1], [1, 0], [1, 1]]) if (grid[cy + dy]?.[cx + dx] !== undefined) grid[cy + dy][cx + dx] = true;
+    const seat = seatOf(desk);
+    const cx = Math.floor(seat.x);
+    const cy = Math.floor(seat.y);
+    for (const [dx, dy] of desk.seat ? [[0, 0]] : [[0, 0], [0, 1], [1, 0], [1, 1]]) if (grid[cy + dy]?.[cx + dx] !== undefined) grid[cy + dy][cx + dx] = true;
   }
   return grid;
 }
@@ -637,8 +645,10 @@ export function createOfficeWorld(canvas) {
     const halfU = cssWidth / 2 / (TILE_W / 2 * scale);
     const halfV = cssHeight * 0.58 / (TILE_H / 2 * scale);
     const margin = (halfU + halfV) / 2;
-    focus.x = Math.max(margin - 9, Math.min(layout.width - margin, focus.x));
-    focus.y = Math.max(margin - 9, Math.min(layout.depth - margin, focus.y));
+    const back = layout.backReach ?? 9;
+    const front = layout.frontReach ?? 0;
+    focus.x = Math.max(margin - back, Math.min(layout.width - margin + front, focus.x));
+    focus.y = Math.max(margin - back, Math.min(layout.depth - margin + front, focus.y));
   }
 
   // ── Drawing primitives ─────────────────────────────────────────────
@@ -721,6 +731,7 @@ export function createOfficeWorld(canvas) {
       for (let seat = 0; seat < Math.floor(entry.w / 1.3); seat += 1) box(entry.x + 0.5 + seat * 1.2, entry.y + entry.d / 2 - 0.2, high + 3.5, 0.4, 0.3, 2, '#2b2f36');
       box(entry.x + entry.w / 2 - 0.3, entry.y + entry.d / 2 - 0.3, high + 3.5, 0.6, 0.6, 1.5, '#9aa7b3');
     }
+    if (entry.papers) campus.papers(entry.x + 0.4, entry.y + 0.3, high + 3.5);
     if (entry.high || entry.low) box(entry.x + entry.w / 2 - 0.2, entry.y + entry.d / 2 - 0.2, (entry.high ? 36 : 12) + 3.5, 0.4, 0.4, 4, '#f4f1e6');
   }
 
@@ -955,6 +966,8 @@ export function createOfficeWorld(canvas) {
     booth: drawBooth, pingpong: drawPingpong, beanbag: drawBeanbag, bar: drawBar, globe: drawGlobe, lamp: drawLamp, labbench: drawLabBench,
     rug: drawRug, tombstones: drawTombstones, portrait: drawPortrait, cooler: drawSimple, flipchart: drawSimple, bag: drawSimple,
   };
+  const campus = createCampusDrawers({ ctx, box, poly, seg, dot, flat, iso, shade, scale: () => scale });
+  Object.assign(DRAWERS, campus.items);
 
   // ── Walls and floors ───────────────────────────────────────────────
 
@@ -966,11 +979,15 @@ export function createOfficeWorld(canvas) {
       const x1 = Math.min(room.x1, view.x1);
       const y0 = Math.max(room.y0, view.y0);
       const y1 = Math.min(room.y1, view.y1);
-      const wood = theme.floor === 'wood' || theme.floor === 'parquet' || room.kind === 'library';
+      const wood = room.pattern ? room.pattern === 'wood' : theme.floor === 'wood' || theme.floor === 'parquet' || room.kind === 'library';
       const step = wood ? 0.5 : 1;
       ctx.lineWidth = Math.max(0.5, scale * 0.6);
-      for (let x = Math.ceil(x0 / step) * step; x < x1; x += step) seg(iso(x, y0), iso(x, y1), shade(room.floor, wood ? -0.08 : -0.06), 0.6);
-      if (!wood || theme.floor === 'parquet') for (let y = Math.ceil(y0); y < y1; y += 1) seg(iso(x0, y), iso(x1, y), shade(room.floor, -0.06), 0.6);
+      if (room.pattern === 'grass') {
+        for (let x = Math.ceil(x0); x < x1; x += 1) for (let y = Math.ceil(y0); y < y1; y += 1) if ((x * 7 + y * 13) % 5 === 0) flat(x + 0.2, y + 0.3, x + 0.5, y + 0.45, shade(room.floor, 0.08));
+        continue;
+      }
+      if (room.pattern !== 'carpet') for (let x = Math.ceil(x0 / step) * step; x < x1; x += step) seg(iso(x, y0), iso(x, y1), shade(room.floor, wood ? -0.08 : -0.06), 0.6);
+      if ((!wood || theme.floor === 'parquet') && room.pattern !== 'carpet') for (let y = Math.ceil(y0); y < y1; y += 1) seg(iso(x0, y), iso(x1, y), shade(room.floor, -0.06), 0.6);
       if (room.kind === 'lab') {
         for (let x = Math.ceil(x0); x < x1; x += 2) for (let y = Math.ceil(y0); y < y1; y += 2) if ((x + y) % 4 === 0) flat(x, y, x + 1, y + 1, shade(room.floor, -0.05));
       }
@@ -998,8 +1015,9 @@ export function createOfficeWorld(canvas) {
       gradient.addColorStop(1, light.sky[1]);
       ctx.fillStyle = gradient;
       ctx.fillRect(Math.min(corners[0].x, corners[3].x) - 4, corners[3].y - 60, Math.abs(corners[1].x - corners[0].x) + 8, corners[0].y - corners[3].y + 120);
+      if (layout.campus) campus.lawn(corners, (u) => p(u, z0), start, end, light);
       // The skyline beyond.
-      for (let tower = 0; tower < (end - start) * 2.4; tower += 1) {
+      else for (let tower = 0; tower < (end - start) * 2.4; tower += 1) {
         const u = start + tower * 0.42;
         const base = p(u, z0);
         const towerHeight = (26 + ((tower * 37) % 54)) * scale;
@@ -1066,9 +1084,16 @@ export function createOfficeWorld(canvas) {
     drawPerson(ctx, p.x, p.y, 8.4 * scale, look, { pose, expression: 'happy', time, facing: 1, yaw: heading === undefined ? -0.3 : yawFor(heading) });
   }
 
-  function seated(look, seat, time, typingRate, posture) {
-    const p = iso(seat.x, seat.y + 0.3, 21);
-    drawSeatedWorker(ctx, p.x, p.y, 10 * scale, look, { time, typingRate, posture });
+  function seated(look, seat, time, typingRate, posture, facing) {
+    if (facing === undefined) {
+      const p = iso(seat.x, seat.y + 0.3, 21);
+      drawSeatedWorker(ctx, p.x, p.y, 10 * scale, look, { time, typingRate, posture });
+      return;
+    }
+    const p = iso(seat.x - Math.cos(facing) * 0.12, seat.y - Math.sin(facing) * 0.12, 19 + (seat.z ?? 0));
+    // Facing the back wall, the office's own back view; otherwise turned to the heading.
+    const yaw = Math.abs(facing + Math.PI / 2) < 0.01 ? undefined : yawFor(facing);
+    drawSeatedWorker(ctx, p.x, p.y, 10 * scale, look, { time, typingRate, posture, yaw });
   }
 
   function bubble(x, y, text) {
@@ -1096,10 +1121,11 @@ export function createOfficeWorld(canvas) {
   // ── Layout lifecycle ───────────────────────────────────────────────
 
   function ensureLayout(scene) {
-    const key = `${scene.themeId ?? 'established'}|${scene.tier}`;
+    const campusOptions = scene.campus ?? {};
+    const key = `${scene.themeId ?? 'established'}|${scene.tier}|${campusOptions.zone}|${campusOptions.quiet}`;
     if (key === layoutKey) return;
     layoutKey = key;
-    layout = buildLayout(scene.themeId ?? 'established', scene.tier);
+    layout = buildLayout(scene.themeId ?? 'established', scene.tier, campusOptions);
     grid = buildWalkGrid(layout);
     state.mode = 'seated';
     state.path = [];
@@ -1110,7 +1136,7 @@ export function createOfficeWorld(canvas) {
     // A few colleagues who are not peers in the game: other floors of the same company.
     ambient = layout.desks.filter((entry) => entry.peer).map((entry, index) => ({ desk: entry, look: peerLook(300 + index * 17), typingRate: 0.6 + (index % 3) * 0.2 }));
     npcs.length = 0;
-    for (let index = 0; index < 3; index += 1) {
+    for (let index = 0; index < (layout.quiet ? 1 : 3); index += 1) {
       const home = layout.pois[index % layout.pois.length];
       npcs.push({ look: peerLook(900 + index * 31), x: home.x, y: home.y, path: [], pause: 1 + index, facing: 1, poi: null });
     }
@@ -1130,7 +1156,7 @@ export function createOfficeWorld(canvas) {
   /** Whether anyone is close enough to wave to or talk to. */
   function peopleNear(x, y) {
     const near = (px, py) => Math.hypot(px - x, py - y) < 3.4;
-    return npcs.some((npc) => near(npc.x, npc.y)) || layout.desks.some((desk) => !desk.player && near(desk.x + 1.6, desk.y + 0.8));
+    return npcs.some((npc) => near(npc.x, npc.y)) || layout.desks.some((desk) => !desk.player && (!desk.style || desk.peer) && near(seatOf(desk).x, seatOf(desk).y));
   }
 
   function arrive() {
@@ -1213,6 +1239,21 @@ export function createOfficeWorld(canvas) {
     void scene;
   }
 
+  /** A campus seat, and whoever sits in it: the player, a classmate, or no one. */
+  function addCampusSeat(entry, key, scene, add) {
+    const occupied = (entry.player && state.mode === 'seated') || entry.peer;
+    add(key, () => campus.seat(entry, occupied), entry.seat.x, entry.seat.y);
+    add(key + (campus.backInFront(entry) ? 0.3 : -0.1), () => campus.seat(entry, occupied, 'back'), entry.seat.x, entry.seat.y);
+    if (entry.player) {
+      if (state.mode === 'seated') add(key + 0.2, () => seated(scene.player.look, entry.seat, scene.time, scene.player.typingRate * 0.5, scene.player.posture, entry.facing), entry.seat.x, entry.seat.y);
+      return;
+    }
+    if (!entry.peer) return;
+    const index = layout.desks.filter((candidate) => candidate.peer).indexOf(entry);
+    const peer = scene.peers?.[index] ?? ambient[index];
+    if (peer) add(key + 0.2, () => seated(peer.look, entry.seat, scene.time + index, peer.typingRate * 0.5, peer.posture ?? 'upright', entry.facing), entry.seat.x, entry.seat.y);
+  }
+
   // ── Frame ──────────────────────────────────────────────────────────
 
   function draw(scene) {
@@ -1225,7 +1266,8 @@ export function createOfficeWorld(canvas) {
     const theme = THEMES[scene.themeId] ?? THEMES.established;
     const light = lightAt(scene.hour);
     // The camera follows the player, easing in.
-    const follow = state.mode === 'seated' ? { x: layout.player.seat.x + 3, y: layout.player.seat.y + 1 } : state;
+    const camera = layout.camera ?? { x: 3, y: 1 };
+    const follow = state.mode === 'seated' ? { x: layout.player.seat.x + camera.x, y: layout.player.seat.y + camera.y } : state;
     scene.running = Boolean(scene.running);
     focus.x += (follow.x - focus.x) * Math.min(1, dt * 3.2 + 0.02);
     focus.y += (follow.y - focus.y) * Math.min(1, dt * 3.2 + 0.02);
@@ -1246,8 +1288,9 @@ export function createOfficeWorld(canvas) {
     };
     for (const entry of layout.items) {
       const footprint = FOOTPRINT[entry.kind]?.(entry) ?? [entry.x, entry.y, entry.w ?? 1, entry.d ?? 1];
-      const key = entry.kind === 'rug' ? -1 : entry.x + footprint[2] + entry.y + footprint[3];
-      if (entry.kind === 'desk') {
+      const key = entry.key ?? (entry.kind === 'rug' ? -1 : entry.x + footprint[2] + entry.y + footprint[3]);
+      if (entry.kind === 'desk' && entry.style) addCampusSeat(entry, key, scene, add);
+      else if (entry.kind === 'desk') {
         const owner = entry.player;
         add(key, () => drawDesk(entry, scene, theme), entry.x, entry.y);
         const seatKey = key + 0.2;
@@ -1272,15 +1315,20 @@ export function createOfficeWorld(canvas) {
         }
       }
     }
+    (layout.staff ?? []).forEach((person, index) => {
+      const look = scene.campus?.staff?.[index] ?? peerLook(700 + index * 13);
+      add(person.key, () => (person.seated ? seated(look, person, scene.time + index, 0.25, 'upright', person.facing)
+        : standingFigure(look, person.x, person.y, Math.sin(scene.time * 0.4) > 0.6 ? 'waving' : 'standing', scene.time, person.facing)), person.x, person.y);
+    });
     // People who move.
-    for (const npc of npcs) add(npc.x + npc.y, () => standingFigure(npc.look, npc.x, npc.y, npc.path.length ? 'walking' : 'standing', scene.time * 2, npc.heading));
+    for (const npc of npcs) add(npc.x + npc.y, () => standingFigure(npc.look, npc.x, npc.y, npc.path.length ? 'walking' : 'standing', scene.time * 2, npc.heading, floorHeight(layout, npc.x, npc.y)));
     if (state.mode !== 'seated') {
       const sitting = state.mode === 'idle' && state.sit;
       const key = sitting ? state.sit.entry.x + (state.sit.entry.w ?? 2.6) + state.sit.entry.y + 1.2 : state.x + state.y + 0.05;
       add(key, () => {
         const moving = state.mode === 'walking' || state.mode === 'returning';
         const wave = state.mode === 'chat' && peopleNear(state.x, state.y);
-        standingFigure(scene.player.look, state.x, state.y, moving ? 'walking' : sitting ? 'sitting' : wave ? 'waving' : 'standing', scene.time * 2.4, sitting ? Math.PI / 4 : state.heading, sitting ? 10 : 0);
+        standingFigure(scene.player.look, state.x, state.y, moving ? 'walking' : sitting ? 'sitting' : wave ? 'waving' : 'standing', scene.time * 2.4, sitting ? Math.PI / 4 : state.heading, sitting ? 10 : floorHeight(layout, state.x, state.y));
       });
     }
     drawables.sort((a, b) => a.key - b.key);

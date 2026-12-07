@@ -28,7 +28,8 @@ import { socialEquilibrium, familyTarget, dateNight, breakUp, partnerIncome } fr
 import { createIntro } from './intro.js';
 import { createMusic } from './music.js';
 import { calendarYear } from '../sim/era.js';
-import { termLabel, offeredTiers, pickOfferedTier, degreeTerms, studentTitle } from '../sim/school.js';
+import { termLabel, offeredTiers, pickOfferedTier, degreeTerms, studentTitle, termOf, faculty, advisorOf } from '../sim/school.js';
+import { campusZone } from './campus-world.js';
 import { createRandom } from '../sim/random.js';
 import { majorCards, majorField, peoplePanel, gradesPanel, termReportPanel, schoolMeter, courseworkTile, schoolJourneyPanel } from './school-panels.js';
 import { createCutscenePlayer, END_SCENES, INTERIM_SCENES, JOURNAL_SCENES, endingSceneFor, sceneData } from './cutscenes.js';
@@ -582,7 +583,22 @@ function drawOffice(seconds) {
     themeId: officeThemeFor(game.industry.id, game.org?.tier ?? game.lastOrg?.tier, game.stage),
     productivity: Math.min(1, player.plan.shares[0] * 1.6),
     running,
+    campus: game.stage === 'school' ? campusScene(game) : null,
   });
+}
+
+/** Where on campus the student is this term, whether it is a quiet break, and the professors' looks. */
+function campusScene(game) {
+  const school = game.school;
+  const term = termOf(game);
+  const advisor = advisorOf(game);
+  const others = faculty(game).filter((person) => person !== advisor);
+  const quiet = !term.semester && school.summer !== 'courses';
+  return {
+    zone: campusZone({ shares: game.player.plan.shares, inLab: Boolean(school.lab), level: school.level, quiet }),
+    quiet,
+    staff: [advisor, ...others].slice(0, 3).map((person) => peerLook(person.id)),
+  };
 }
 
 function refreshLiveLabels() {
@@ -685,7 +701,9 @@ function updateOfficeHint() {
   if (!hint || !app.game) return;
   const status = officeVisitStatus(app.game);
   hint.hidden = !app.game.employment.employed;
-  hint.textContent = status.allowed ? 'Click the floor to walk: a colleague, the pantry, the meeting room or the lounge' : 'Time with people used this quarter';
+  const school = app.game.stage === 'school';
+  hint.textContent = !status.allowed ? `Time with people used this ${school ? 'term' : 'quarter'}`
+    : school ? 'Click the floor to walk: a classmate, office hours, the coffee cart or a bench' : 'Click the floor to walk: a colleague, the pantry, the meeting room or the lounge';
   hint.classList.toggle('used', !status.allowed);
 }
 
